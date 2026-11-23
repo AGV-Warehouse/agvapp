@@ -56,3 +56,30 @@ test('angles turn the short way', () => {
   assert.ok(Math.abs(M.lerpAngle(3.0, -3.0, 1) - (3.0 + (2 * Math.PI - 6))) < 1e-9);
   assert.ok(Math.abs(M.lerpAngle(0, 1, 0.5) - 0.5) < 1e-9);
 });
+
+test('describe projects 3D scene walls, obstacles, lift tables and terminals while expanding bounds', () => {
+  const rawScene = {
+    name: 'Fab 3D',
+    releaseId: 'a'.repeat(32),
+    site: {x: 0, y: 0, width: 12, depth: 8},
+    walls: [
+      {id: 'w1', start: {x: 0, y: 8}, end: {x: 12, y: 8}, thickness: 0.2, height: 2.6},
+      {id: 'bad', start: {x: 1, y: 1}, end: {x: 1, y: 1}},
+    ],
+    obstacles: [{id: 'o1', templateId: 'equipment-box-v1', x: 5, y: 4, yaw: 0.2, width: 1.2, depth: 0.8, height: 1.5}],
+    workcells: [{
+      id: 'S-TABLE', name: '高桌工位', templateId: 'lift-table-v1',
+      footprint: {x: 9.5, y: 2, yaw: 0, width: 1.4, depth: 1.0},
+      table: {clearHeight: 0.65, topThickness: 0.06, legWidth: 0.08},
+      terminal: {x: 10.6, y: 2, yaw: 1.57, height: 1.2, tagId: 7},
+    }],
+  };
+  const withScene = M.describe({model, scene: rawScene, poses: []});
+  const withoutScene = M.describe({model, poses: []});
+  assert.equal(withScene.scene.walls.length, 1);
+  assert.equal(withScene.scene.obstacles.length, 1);
+  assert.equal(withScene.scene.workcells[0].table.clearHeight, 0.65);
+  assert.equal(withScene.scene.workcells[0].terminal.tagId, 7);
+  assert.deepEqual(withScene.bounds, {minX: 0, maxX: 12, minY: 0, maxY: 8});
+  assert.notEqual(M.layoutKey(withScene), M.layoutKey(withoutScene));
+});

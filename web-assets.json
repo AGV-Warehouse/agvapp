@@ -20,6 +20,7 @@
   "scenario-ui.js",
   "scene-builder.html",
   "simulation-run-ui.js",
+  "src/pages/events/fleet-replay-ui.js",
   "src/pages/maps/scene-builder/canvas.js",
   "src/pages/maps/scene-builder/clearance-ui.js",
   "src/pages/maps/scene-builder/controller.js",

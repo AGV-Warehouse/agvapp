@@ -3286,3 +3286,221 @@ table th{font-size:11px}table td{font-size:13px}
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---- 3D viewer toggles & Always-on Fleet Blackbox Replay ------------------ */
+.map-3d-tools {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: calc(100% - 28px);
+}
+.map-3d-tools .button[aria-pressed="true"] {
+  background: #edf3ff;
+  border-color: #93b4f5;
+  color: #2555be;
+}
+#eventsWorkbenchTabs {
+  margin-bottom: 16px;
+}
+.blackbox-replay {
+  display: grid;
+  gap: 14px;
+}
+.blackbox-banner {
+  padding: 9px 14px;
+  border-radius: 8px;
+  border: 1px solid #d5c7e6;
+  border-left: 4px solid #7d5ea8;
+  background: #f8f4fd;
+  color: #4f3673;
+  font-size: 12px;
+  font-weight: 600;
+}
+.blackbox-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.blackbox-header h2 {
+  font-size: 18px;
+  margin: 0 0 4px;
+}
+.blackbox-status {
+  font-size: 12px;
+  color: #5b6d85;
+}
+.blackbox-range-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.blackbox-range-bar .button[aria-pressed="true"],
+.blackbox-mode-toggle .button[aria-pressed="true"] {
+  background: #edf3ff;
+  border-color: #93b4f5;
+  color: #2555be;
+  font-weight: 600;
+}
+.blackbox-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  background: #f7f9fc;
+  border: 1px solid #e1e9f3;
+  border-radius: 10px;
+}
+.blackbox-speed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #495d78;
+}
+.blackbox-speed select {
+  width: auto;
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.blackbox-mode-toggle {
+  display: inline-flex;
+  gap: 4px;
+}
+.blackbox-seek {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: #3e526e;
+  font-variant-numeric: tabular-nums;
+}
+.blackbox-seek input[type="range"] {
+  flex: 1 1 auto;
+  accent-color: var(--blue);
+}
+.blackbox-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(250px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.blackbox-viewport {
+  min-width: 0;
+  border: 1px solid #dce5f0;
+  border-radius: 10px;
+  background: #fafbfd;
+  overflow: hidden;
+}
+.blackbox-svg {
+  display: block;
+  width: 100%;
+  height: 400px;
+  background: #fafbfd;
+}
+.blackbox-3d-host {
+  width: 100%;
+  height: 400px;
+  position: relative;
+}
+.blackbox-side {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.blackbox-card {
+  background: #f8fafd;
+  border: 1px solid #e1e9f3;
+  border-radius: 10px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+.blackbox-card h4 {
+  font-size: 12px;
+  color: #2b405d;
+  margin: 8px 0 6px;
+}
+.blackbox-card h4:first-child {
+  margin-top: 0;
+}
+.blackbox-meta {
+  font-size: 12px;
+  color: #50637d;
+  margin-bottom: 6px;
+}
+.blackbox-mini-list,
+.blackbox-markers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+  max-height: 160px;
+  overflow: auto;
+}
+.blackbox-mini-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  padding: 5px 8px;
+  background: #fff;
+  border: 1px solid #e6edf6;
+  border-radius: 6px;
+}
+.blackbox-mini-list li.is-alert {
+  background: #fff5f5;
+  border-color: #f0c9c7;
+  color: #9c302a;
+}
+.blackbox-marker-btn {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  background: #fff;
+  border: 1px solid #e2e9f3;
+  border-left: 3px solid #7d96b8;
+  border-radius: 6px;
+  font-size: 11px;
+  color: #364b68;
+}
+.blackbox-marker-btn:hover {
+  background: #f1f6fe;
+  border-color: #b7cbed;
+}
+.blackbox-marker-btn.tone-alert {
+  border-left-color: #d64545;
+}
+.blackbox-marker-btn.tone-warn {
+  border-left-color: #d98a2b;
+}
+.blackbox-marker-btn time {
+  color: #7c8da5;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.blackbox-empty {
+  padding: 14px;
+  font-size: 12px;
+  color: #6b7d94;
+}
+@media (max-width: 900px) {
+  .blackbox-stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .blackbox-svg,
+  .blackbox-3d-host {
+    height: 300px;
+  }
+  .blackbox-seek {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+}

@@ -54,6 +54,8 @@ let loadingModel = false,
   faultScope = null,
   taskHistoryView = null,
   eventHistoryView = null,
+  fleetReplayView = null,
+  eventsTab = "history",
   replayActive = false,
   publicationBlockReason = "",
   publicationSourceBlock = "",
@@ -86,6 +88,10 @@ const validXY = (object) =>
 const pointXY = (object) => [object.x * 60, -object.y * 60];
 let background = null;
 let backgroundGeneration = 0;
+let sceneGeometry = null;
+let sceneGeometryGeneration = 0;
+let map3dWallMode = "semi";
+let map3dFollow = false;
 let guestBackgroundRetryAt = 0;
 let lastGuestOverview = false;
 // Feature gates follow the capabilities the gateway declares for the active environment.
@@ -814,7 +820,8 @@ function renderHome(engineeringItems) {
 function renderPortal() {
   const historyRoute=PortalState.route(location.hash);
   taskHistoryView?.setVisible(historyRoute==='missions'&&!replayActive);
-  eventHistoryView?.setVisible(historyRoute==='events'&&!replayActive);
+  eventHistoryView?.setVisible(historyRoute==='events'&&eventsTab==='history'&&!replayActive);
+  fleetReplayView?.setVisible(historyRoute==='events'&&eventsTab==='blackbox'&&!replayActive);
   $("sidebarFleet").hidden=replayActive;
   $("sidebarModelTree").hidden=replayActive;
   $("portalContext").hidden=replayActive;
@@ -954,6 +961,22 @@ function initializeServerHistory(){
   if(!eventHistoryView)eventHistoryView=window.ServerHistoryUI.mount($("serverEventsHistory"),api,{kind:'events',vehicles:()=>robots.map(r=>r.id),onReplay:openReplay,onTask(target){setView('missions');taskHistoryView.controller.submit({q:target.q});}});
 }
 initializeServerHistory();
+function setEventsTab(tab) {
+  eventsTab = tab === "blackbox" ? "blackbox" : "history";
+  $("receiptWorkspace").dataset.eventsTab = eventsTab;
+  for (const button of document.querySelectorAll("[data-events-tab]"))
+    button.setAttribute("aria-selected", String(button.dataset.eventsTab === eventsTab));
+  const onEvents = PortalState.route(location.hash) === "events" && !replayActive;
+  $("serverEventsHistory").hidden = !onEvents || eventsTab !== "history";
+  $("fleetBlackboxView").hidden = !onEvents || eventsTab !== "blackbox";
+  eventHistoryView?.setVisible(onEvents && eventsTab === "history");
+  if (eventsTab === "blackbox" && !fleetReplayView && window.FleetReplayUI) {
+    fleetReplayView = window.FleetReplayUI.mount($("fleetBlackboxView"), api);
+  }
+  fleetReplayView?.setVisible(onEvents && eventsTab === "blackbox");
+}
+for (const button of document.querySelectorAll("[data-events-tab]"))
+  button.addEventListener("click", () => setEventsTab(button.dataset.eventsTab));
 function initializeEnvironment(){
   if(!window.SimEnvironmentUI||!receiptSnapshot.deploymentConfirmed||environmentScope===receiptSnapshot.scope)return;
   environmentView?.destroy();environmentScope=receiptSnapshot.scope;
@@ -1095,6 +1118,7 @@ async function refreshPublishedSources(releaseId) {
     await loadModel();
     if(generation!==publishedSourceGeneration)return;
     await loadBackground();
+    if (!$("map3d").hidden) await loadSceneGeometry();
     if(!modelFresh) throw Error("运行模型尚未读取成功");
     synchronizedReleaseId=releaseId;
     publicationSourceBlock="";
@@ -1185,8 +1209,13 @@ function setView(view, updateHash = true) {
   $("receiptWorkspace").hidden = !["missions", "events"].includes(route);
   if (route === "missions") setInspectorTab("dispatch");
   receiptView?.render();
-  $("serverTasksHistory").hidden=route!=='missions';$("serverEventsHistory").hidden=route!=='events';
-  taskHistoryView?.setVisible(route==='missions'&&!replayActive);eventHistoryView?.setVisible(route==='events'&&!replayActive);
+  $("serverTasksHistory").hidden=route!=='missions';
+  $("eventsWorkbenchTabs").hidden=route!=='events';
+  $("serverEventsHistory").hidden=route!=='events'||eventsTab!=='history';
+  $("fleetBlackboxView").hidden=route!=='events'||eventsTab!=='blackbox';
+  taskHistoryView?.setVisible(route==='missions'&&!replayActive);
+  eventHistoryView?.setVisible(route==='events'&&eventsTab==='history'&&!replayActive);
+  fleetReplayView?.setVisible(route==='events'&&eventsTab==='blackbox'&&!replayActive);
   sceneHistoryView?.setVisible(route==='maps'&&!replayActive&&$("sceneHistoryPanel").open);
   sceneLibraryView?.setVisible(route==='maps'&&!replayActive);
   syncObservationRoute(route);
@@ -1484,17 +1513,41 @@ function setMapView(next, remember = true) {
     map3dMessage("");
     if ($("map3d").hidden) return;
     map3d = window.Map3D.mount($("map3d"), { onSelect: (id) => setMapSelection(id ? [id] : []) });
+    map3d.setWallMode?.(map3dWallMode);
+    map3d.setFollow?.(map3dFollow);
+    void loadSceneGeometry();
     renderMap3d();
   }).catch(() => {
     map3dLoading = false;
     map3dMessage("3D 组件未能加载。请检查网络后重试，或使用 2D 视图。");
   });
 }
+function syncMap3dWallButton() {
+  const btn = $("map3dWalls");
+  const hasScene = Boolean(sceneGeometry && (sceneGeometry.walls?.length || sceneGeometry.obstacles?.length || sceneGeometry.workcells?.length));
+  btn.hidden = !hasScene;
+  btn.dataset.wallMode = map3dWallMode;
+  btn.textContent = ({ semi: "墙体：半透", solid: "墙体：实体", hidden: "墙体：隐藏" })[map3dWallMode] || "墙体：半透";
+}
+async function loadSceneGeometry() {
+  const generation = ++sceneGeometryGeneration;
+  try {
+    const value = await api.request("map-scene");
+    if (generation !== sceneGeometryGeneration) return;
+    sceneGeometry = value?.available && value.scene ? value.scene : null;
+  } catch (_) {
+    if (generation !== sceneGeometryGeneration) return;
+    sceneGeometry = null;
+  }
+  syncMap3dWallButton();
+  renderMap3d();
+}
 function renderMap3d() {
   if (!map3d) return;
   const live = !guestOverview() && connected();
+  syncMap3dWallButton();
   map3d.update(window.Map3D.describe({
-    model: overviewMapModel(), robots: live ? robots : [], orders: live ? orders : [], poses: livePoses,
+    model: overviewMapModel(), scene: sceneGeometry, robots: live ? robots : [], orders: live ? orders : [], poses: livePoses,
     traffic: window.TrafficOverlay, context: trafficContext(),
   }));
   map3d.setSelection(mapSelection);
@@ -1503,6 +1556,16 @@ $("mapView2d").addEventListener("click", () => setMapView("2d"));
 $("mapView3d").addEventListener("click", () => setMapView("3d"));
 $("map3dTop").addEventListener("click", () => map3d?.top());
 $("map3dOblique").addEventListener("click", () => map3d?.oblique());
+$("map3dWalls").addEventListener("click", () => {
+  map3dWallMode = map3dWallMode === "semi" ? "solid" : map3dWallMode === "solid" ? "hidden" : "semi";
+  map3d?.setWallMode?.(map3dWallMode);
+  syncMap3dWallButton();
+});
+$("map3dFollow").addEventListener("click", () => {
+  map3dFollow = !map3dFollow;
+  $("map3dFollow").setAttribute("aria-pressed", String(map3dFollow));
+  map3d?.setFollow?.(map3dFollow);
+});
 setMapView(storedMapView(), false);
 for (const checkbox of document.querySelectorAll("[data-layer]"))
   checkbox.addEventListener("change", () => {
@@ -1734,7 +1797,11 @@ async function boot() {
 boot();
 function clearInactiveSceneBackground(status,fresh) {
   const latest=status?.activePublication;
-  if(!fresh||background?.source!=="published-scene"||!latest||typeof latest.status!=="string")return;
+  if(!fresh||!latest||typeof latest.status!=="string")return;
+  if(["RETIRED","REJECTED","UNKNOWN"].includes(latest.status)||(sceneGeometry?.source==="published-scene"&&latest.releaseId!==sceneGeometry.releaseId&&latest.status!=="READY")) {
+    if(sceneGeometry?.source==="published-scene"){sceneGeometryGeneration++;sceneGeometry=null;syncMap3dWallButton();renderMap3d();}
+  }
+  if(background?.source!=="published-scene")return;
   if(!["RETIRED","REJECTED","UNKNOWN"].includes(latest.status)&&!(latest.releaseId!==background.releaseId&&latest.status!=="READY"))return;
   backgroundGeneration++;background=null;
   const image=$("mapBackground");image.onload=null;image.onerror=null;image.removeAttribute("href");

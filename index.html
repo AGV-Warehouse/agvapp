@@ -392,7 +392,9 @@
               <div id="map3d" class="map-3d" hidden>
                 <div class="map-3d-tools" role="group" aria-label="3D 视角">
                   <button id="map3dOblique" class="button">斜视</button
-                  ><button id="map3dTop" class="button">俯视</button>
+                  ><button id="map3dTop" class="button">俯视</button
+                  ><button id="map3dWalls" class="button" type="button" data-wall-mode="semi" hidden>墙体：半透</button
+                  ><button id="map3dFollow" class="button" type="button" aria-pressed="false">跟随车辆</button>
                 </div>
                 <p id="map3dHint" class="map-3d-hint">3D 只用于查看：拖动旋转 · 右键或 Shift+拖动平移 · 滚轮缩放 · 派车请切回 2D</p>
               </div>
@@ -571,9 +573,14 @@
               ><button id="inspectorAccessButton">管理会话</button>
             </div>
           </aside>
-          <section id="receiptWorkspace" class="panel receipt-workspace" hidden aria-label="服务端任务与事件记录">
+          <section id="receiptWorkspace" class="panel receipt-workspace" data-events-tab="history" hidden aria-label="服务端任务与事件记录">
+            <div id="eventsWorkbenchTabs" class="eng-workbench-tabs" role="tablist" aria-label="历史记录分区" hidden>
+              <button type="button" role="tab" data-events-tab="history" aria-selected="true">事件与操作记录</button>
+              <button type="button" role="tab" data-events-tab="blackbox" aria-selected="false">全时段黑匣子回放</button>
+            </div>
             <div id="serverTasksHistory"></div>
             <div id="serverEventsHistory" hidden></div>
+            <div id="fleetBlackboxView" hidden></div>
             <details class="local-receipt-tools eng-only"><summary>本浏览器未决请求与原始回执</summary><p class="fine-print">保留本页曾提交的原始请求与待核对结果。全站查询见上方记录；这里不会重发命令。</p><div id="receiptView"></div></details>
           </section>
           <details class="kernel-records-disclosure eng-only"><summary>当前内核订单与页面连接日志</summary>
@@ -755,6 +762,7 @@
     <script src="simulation-run-ui.js"></script>
     <script src="scenario-ui.js"></script>
     <script src="replay-ui.js"></script>
+    <script src="src/pages/events/fleet-replay-ui.js"></script>
     <script src="src/pages/simulation/environment-ui.js"></script>
     <script src="src/pages/simulation/fault-ui.js"></script>
     <script src="src/pages/simulation/overview-video.js"></script>
