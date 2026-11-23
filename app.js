@@ -169,7 +169,7 @@ function log(message, error = false) {
     events
       .map(
         (e) =>
-          `<li><i class="event-dot ${e.error ? "error" : ""}"></i><time>${esc(e.time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }))}</time><span>${esc(e.message)}</span></li>`,
+          `<li><i class="event-dot ${e.error ? "error" : ""}"></i><time>${esc(OV.formatTime(e.time, { date: false, seconds: true }))}</time><span>${esc(e.message)}</span></li>`,
       )
       .join(""),
   );
@@ -807,7 +807,7 @@ function renderHome(engineeringItems) {
   // Signed in but not allowed to operate: the operator needs to know why.
   if (api.authorized && receiptSnapshot.writeBlockedReason) items.push({ level: "warn", text: "只能查看：" + receiptSnapshot.writeBlockedReason, route: "events" });
   if (OV.engineeringEnabled())
-    items = items.concat(engineeringItems.map((i) => ({ level: i.kind === "error" ? "alert" : "warn", text: "［工程］" + i.text, route: i.route })));
+    items = items.concat(engineeringItems.map((i) => ({ level: i.kind === "error" ? "alert" : "warn", engineering: true, text: i.text, route: i.route })));
   window.HomePanels?.render({ items, queue: OV.taskQueue(orders, context, { queue: orderQueue }), formatTime: (t) => OV.formatTime(t), canOperate: canOperate() });
   $("alertsCount").textContent = stateReceived ? items.filter((i) => !i.acknowledged).length : "—";
 }
@@ -821,12 +821,21 @@ function renderPortal() {
   $("replayContextNote").hidden=!replayActive;
   $("simulationEnvironmentView").hidden=replayActive;
   $("staleBanner").hidden=replayActive||!stateReceived||connected();
+  const caps = connectionCapabilities || api.capabilities;
+  $("overviewModes").hidden = !(caps?.environment === "SIM" && environmentSupports(caps, "managed_services"));
+  const simDisabled = publicationStatus?.enabled === false || simulationRunView?.controller?.state?.status?.enabled === false || Boolean(caps?.environment && caps.environment !== "SIM");
+  if (simDisabled) {
+    $("simFaultTab").hidden = true;
+    if ($("simulationLiveBoard").dataset.simTab === "fault") setSimTab("single");
+  }
+  $("rtsWorkspace").dataset.rtsCompact = String(Boolean(simDisabled || !api.authorized));
   sceneHistoryView?.setVisible(PortalState.route(location.hash)==='maps'&&!replayActive&&$("sceneHistoryPanel").open);
   sceneLibraryView?.setVisible(PortalState.route(location.hash)==='maps'&&!replayActive);
   syncObservationRoute(historyRoute);
   overviewVideo?.render();
+  const envLabel = document.querySelector('.environment-label');
   if(replayActive){
-    document.querySelector('.environment-label').textContent='历史复盘 / 非实时';
+    if (envLabel) { envLabel.textContent='历史复盘 / 非实时'; envLabel.hidden=false; }
     $("headerView").textContent=$("viewTitle").textContent='运行复盘';
     $("viewDescription").textContent='查看已记录作业的过程与处理结果。';
     $("connectionPill").className='connection-pill historical';
@@ -856,8 +865,11 @@ function renderPortal() {
     const activeProfile=publicationStatus?.releases?.find(r=>r.releaseId===admittedRelease)?.profileId;
     $("portalOriginState").textContent=`来源：隔离仿真 SIM · ${connectionCapabilities.targetId || "目标未提供"} · ${activeProfile || connectionCapabilities.profileId || "能力配置未提供"}`;
     const environmentLabel=connectionCapabilities.activeEnvironment?.label;
-    document.querySelector('.environment-label').textContent="仿真";
-    document.querySelector('.environment-label').title=environmentLabel||"仿真环境";
+    if (envLabel) { envLabel.textContent="仿真"; envLabel.title=environmentLabel||"仿真环境"; envLabel.hidden=false; }
+  } else if (connectionCapabilities?.environment==="REAL") {
+    if (envLabel) { envLabel.textContent="实车"; envLabel.title=connectionCapabilities.activeEnvironment?.label||"实车环境"; envLabel.hidden=false; }
+  } else if (envLabel) {
+    envLabel.textContent=""; envLabel.hidden=true;
   }
   $("portalSessionState").textContent = api.authorized
     ? receiptSnapshot.canWrite ? "操作员已登录 · 可提交操作" : "操作员已登录 · 当前仅可查询"
@@ -912,7 +924,7 @@ const api = new FleetAPI(
       eventHistoryView?.authorizationChanged();
       initializeEnvironment();
       initializeFaults();
-      faultView?.refresh();
+      if ($("simFaultPanel").open && liveWorkbenchVisible(PortalState.route(location.hash))) faultView?.refresh();
       initializeSceneHistory();
       sceneHistoryView?.authorizationChanged();
       initializeSceneLibrary();
@@ -957,13 +969,43 @@ function initializeEnvironment(){
 }
 initializeEnvironment();
 // Per-robot SIM fault panel; polls only while its panel is open on the live workbench.
+function setMapsTab(tab) {
+  const next = ["scenes", "history", "publishing"].includes(tab) ? tab : "scenes";
+  $("mapsWorkspace").dataset.mapsTab = next;
+  for (const button of document.querySelectorAll("[data-maps-tab]"))
+    button.setAttribute("aria-selected", String(button.dataset.mapsTab === next));
+  if (next === "history") {
+    $("sceneHistoryPanel").open = true;
+    sceneHistoryView?.setVisible(PortalState.route(location.hash) === "maps" && !replayActive);
+  } else {
+    sceneHistoryView?.setVisible(false);
+  }
+  if (next === "publishing") {
+    const adv = document.querySelector(".advanced-publishing");
+    if (adv) adv.open = true;
+  }
+}
+function setSimTab(tab) {
+  const next = ["single", "scenario", "fault"].includes(tab) ? tab : "single";
+  $("simulationLiveBoard").dataset.simTab = next;
+  for (const button of document.querySelectorAll("[data-sim-tab]"))
+    button.setAttribute("aria-selected", String(button.dataset.simTab === next));
+  if (next === "single") $("singleTaskPanel").open = true;
+  if (next === "scenario") $("scenarioAdvancedPanel").open = true;
+  if (next === "fault") $("simFaultPanel").open = true;
+  faultView?.setVisible(next === "fault" && $("simFaultPanel").open && liveWorkbenchVisible(PortalState.route(location.hash)));
+}
+for (const button of document.querySelectorAll("[data-maps-tab]"))
+  button.addEventListener("click", () => setMapsTab(button.dataset.mapsTab));
+for (const button of document.querySelectorAll("[data-sim-tab]"))
+  button.addEventListener("click", () => setSimTab(button.dataset.simTab));
 function initializeFaults(){
   if(!window.SimFaultUI||!receiptSnapshot.deploymentConfirmed||faultScope===receiptSnapshot.scope)return;
   faultView?.destroy();faultScope=receiptSnapshot.scope;
   const panel=$("simFaultPanel");
   faultView=window.SimFaultUI.mount($("simFaultView"),api,{
     initialVisible: panel.open&&liveWorkbenchVisible(PortalState.route(location.hash)),
-    onSupportChange(supported){panel.hidden=!supported;},
+    onSupportChange(supported){panel.hidden=!supported;$("simFaultTab").hidden=!supported;if(!supported&&$("simulationLiveBoard").dataset.simTab==="fault")setSimTab("single");},
   });
 }
 initializeFaults();
@@ -977,7 +1019,7 @@ $("sceneHistoryPanel").addEventListener('toggle',()=>sceneHistoryView?.setVisibl
 function initializeSceneLibrary(){
   if(!window.SceneLibraryUI||!receiptSnapshot.deploymentConfirmed||sceneLibraryScope===receiptSnapshot.scope)return;
   sceneLibraryView?.destroy();sceneLibraryScope=receiptSnapshot.scope;
-  sceneLibraryView=window.SceneLibraryUI.mount($("sceneLibraryView"),api,{onSelectScene:id=>sceneHistoryView?.selectScene(id),onOpenHistory(){const panel=$("sceneHistoryPanel");panel.open=true;sceneHistoryView?.setVisible(true);panel.scrollIntoView({block:'start',behavior:'smooth'});}});
+  sceneLibraryView=window.SceneLibraryUI.mount($("sceneLibraryView"),api,{onSelectScene:id=>sceneHistoryView?.selectScene(id),onOpenHistory(){setMapsTab("history");$("sceneHistoryPanel").scrollIntoView?.({block:'start',behavior:'smooth'});}});
 }
 initializeSceneLibrary();
 function initializeMapPublishing() {
@@ -1026,10 +1068,10 @@ function initializeScenarioBoard() {
   scenarioView?.destroy();replayView?.destroy();replayActive=false;$("simulationLiveBoard").hidden=false;$("liveWorkspaceActions").hidden=false;scenarioScope=receiptSnapshot.scope;
   replayView=window.ReplayUI.mount($("replayView"),{loadReplay:async(target,options)=>{const data=await window.ReplayUI.loadReplay(api,target,options);return data;},onPosition(time){if(replayActive){const u=new URLSearchParams(location.hash.split('?')[1]);u.set('at',time.toFixed(1));history.replaceState(null,'','#/simulation?'+u);}},onOpen(){replayActive=true;simulationRunView?.setReadPaused?.(true);scenarioView?.setReadPaused?.(true);$("simulationLiveBoard").hidden=true;$("liveWorkspaceActions").hidden=true;renderPortal();},onClose(){if(location.hash.startsWith('#/simulation?'))history.replaceState(null,'','#/simulation');replayActive=false;simulationRunView?.setReadPaused?.(false);scenarioView?.setReadPaused?.(false);$("simulationLiveBoard").hidden=false;$("liveWorkspaceActions").hidden=false;setView(PortalState.route(location.hash),false);render();}});
   queueMicrotask(restoreReplayLink);
-  scenarioView=window.ScenarioUI.mount($("scenarioView"),api,{onReplay:openReplay,getRuns:()=>simulationRunView?.controller.state.observedRuns||[],onRun(id){$("singleTaskPanel").open=true;simulationRunView?.controller.act(async()=>{await simulationRunView.controller.inspect(id);$("simulationRunView").focus?.({preventScroll:true});$("simulationRunView").scrollIntoView?.({block:"start",behavior:"auto"});}).catch(()=>{});}});
+  scenarioView=window.ScenarioUI.mount($("scenarioView"),api,{onReplay:openReplay,getRuns:()=>simulationRunView?.controller.state.observedRuns||[],onRun(id){setSimTab("single");simulationRunView?.controller.act(async()=>{await simulationRunView.controller.inspect(id);$("simulationRunView").focus?.({preventScroll:true});$("simulationRunView").scrollIntoView?.({block:"start",behavior:"auto"});}).catch(()=>{});}});
 }
 initializeScenarioBoard();
-$("backToScenarioBoard").addEventListener("click",()=>{$("scenarioAdvancedPanel").open=true;$("scenarioView").focus?.({preventScroll:true});$("scenarioView").scrollIntoView?.({block:"start",behavior:"auto"});});
+$("backToScenarioBoard").addEventListener("click",()=>{setSimTab("scenario");$("scenarioView").focus?.({preventScroll:true});$("scenarioView").scrollIntoView?.({block:"start",behavior:"auto"});});
 function synchronizePublishedMap(status) {
   const admission = status?.currentAdmission;
   const releaseId = admission?.releaseId;
@@ -1063,6 +1105,13 @@ async function refreshPublishedSources(releaseId) {
     renderControls(); renderPortal(); renderMap();
   }
 }
+function syncProtectedPlaceNames() {
+  window.PortalI18n?.setProtectedTerms?.([
+    ...(layout?.points || []).map((p) => p.name),
+    ...(model?.points || []).flatMap((p) => [p.label, p.name]),
+    ...(model?.stations || []).flatMap((s) => [s.label, s.name]),
+  ]);
+}
 async function loadModel(report = false) {
   if (loadingModel) return;
   loadingModel = true;
@@ -1077,6 +1126,7 @@ async function loadModel(report = false) {
       throw new Error("Invalid plant model response");
     const changed = JSON.stringify(model) !== JSON.stringify(next);
     model = next;
+    syncProtectedPlaceNames();
     modelFresh = true;
     modelReadAt = Date.now();
     modelError = "";
@@ -1126,6 +1176,8 @@ function setView(view, updateHash = true) {
     else button.removeAttribute("aria-current");
   });
   if (view === "orders" || view === "activity") setDataTab(view);
+  const vehiclesPanel = document.querySelector(".vehicles-panel");
+  if (vehiclesPanel) vehiclesPanel.hidden = route !== "fleet";
   $("mapsWorkspace").hidden = route !== "maps";
   if(route!=="simulation"&&replayActive)replayView?.close();
   $("simulationWorkspace").hidden = route !== "simulation";
@@ -1290,7 +1342,6 @@ $("clearAccess").addEventListener("click", async () => {
   }
 });
 $("newOrderButton").addEventListener("click", () => {
-  setView("missions");
   setInspectorTab("dispatch");
   openObjectDrawer();
   if (!api.authorized) openAccess();
@@ -1560,7 +1611,7 @@ function stationCommand(stationId, x, y) {
       if (outcome) {
         rtsIntents.set(robotId, { stationId, pointId: plan.destination.id, at: Date.now() });
         renderMap();
-        card.done(`已受理：订单 ${outcome.id || ""}。等待车辆执行反馈。`, "ok");
+        card.done(outcome.queued ? `已加入排队（第 ${outcome.position || "?"} 位），空出后自动派出。` : `已受理：订单 ${outcome.id || ""}。等待车辆执行反馈。`, "ok");
       }
       else card.done(`未受理：${lastActionError || "请求失败"}`, "error");
     },
@@ -1664,6 +1715,7 @@ setInterval(clock, 1000);
 async function boot() {
   try {
     layout = await api.start();
+    syncProtectedPlaceNames();
     try { connectionCapabilities=api.capabilities || await api.request("capabilities"); }
     catch (_) { connectionCapabilities=null; }
     bootError = "";
@@ -1750,14 +1802,14 @@ objectDrawer.setAttribute('aria-label','对象详情与操作');
 objectDrawer.innerHTML='<button class="button drawer-close" aria-label="关闭对象详情">关闭</button>';
 objectDrawer.append(document.querySelector('.inspector'));document.body.append(objectDrawer);
 objectDrawer.querySelector('button').onclick=()=>objectDrawer.close();
-const chooseForSimulation=document.createElement('button');chooseForSimulation.className='button';chooseForSimulation.textContent='用所选车辆配置单次验证';objectDrawer.append(chooseForSimulation);
-chooseForSimulation.onclick=()=>{if(selectedObject?.kind!=='robots')return;const id=selectedObject.id;if(!simulationRunView||simulationRunView.controller.state.busy)return;simulationRunView.controller.act(async()=>{simulationRunView.controller.selectRobot(id);await simulationRunView.controller.refresh();}).catch(()=>{});setView('simulation');objectDrawer.close();};
+const chooseForSimulation=document.createElement('button');chooseForSimulation.className='button eng-only drawer-sim-action';chooseForSimulation.textContent='用所选车辆配置单次验证';objectDrawer.append(chooseForSimulation);
+chooseForSimulation.onclick=()=>{if(selectedObject?.kind!=='robots')return;const id=selectedObject.id;if(!simulationRunView||simulationRunView.controller.state.busy)return;simulationRunView.controller.act(async()=>{simulationRunView.controller.selectRobot(id);await simulationRunView.controller.refresh();}).catch(()=>{});setSimTab("single");setView('simulation');objectDrawer.close();};
 function openObjectDrawer(){chooseForSimulation.hidden=selectedObject?.kind!=='robots';if(!objectDrawer.open)objectDrawer.showModal();}
 const editorDialog=document.createElement('dialog');editorDialog.id='editorWorkspace';editorDialog.setAttribute('aria-label','场地编辑工作区');document.body.append(editorDialog);
 let editorFrame=null;
 document.addEventListener('click',event=>{const link=event.target.closest('a[href]');if(!link||event.ctrlKey||event.metaKey||event.shiftKey)return;const url=new URL(link.href,location.href);if(url.origin!==location.origin||!['/scene-builder.html','/editor.html'].includes(url.pathname))return;event.preventDefault();editorDialog.replaceChildren();editorFrame=document.createElement('iframe');editorFrame.title=url.pathname.includes('scene-builder')?'场景搭建与路线规划':'ROS地图导入与编辑';url.searchParams.set('embedded','1');editorFrame.src=url.href;editorDialog.append(editorFrame);editorDialog.showModal();});
 editorDialog.addEventListener('cancel',event=>{event.preventDefault();editorFrame?.contentWindow.postMessage({type:'fleet-editor-close-request'},location.origin);});
-window.addEventListener('message',event=>{if(event.origin!==location.origin||!editorFrame||event.source!==editorFrame.contentWindow)return;if(event.data?.type==='fleet-editor-close'){editorDialog.close();editorDialog.replaceChildren();editorFrame=null;sceneLibraryView?.controller.refresh();if(event.data.view==='simulation'){setView('simulation');simulationRunView?.controller.refresh();}}});
+window.addEventListener('message',event=>{if(event.origin!==location.origin||!editorFrame||event.source!==editorFrame.contentWindow)return;if(event.data?.type==='fleet-editor-auth-request'){if(!api.portalSessionURL?.()&&api.authorized&&api.key)editorFrame.contentWindow.postMessage({type:'fleet-editor-auth-key',key:api.key},location.origin);return;}if(event.data?.type==='fleet-editor-close'){editorDialog.close();editorDialog.replaceChildren();editorFrame=null;sceneLibraryView?.controller.refresh();if(event.data.view==='simulation'){setView('simulation');simulationRunView?.controller.refresh();}}});
 async function restoreReplayLink(){if(replayActive||!replayView||!api.authorized)return;const target=replayLinkTarget();if(target)await replayView.open(target);}
 
 window.PortalUpdates?.addReviewAction?.('operations',()=>{
@@ -1775,6 +1827,9 @@ window.PortalUpdates?.addReviewAction?.('operations',()=>{
     setView(target.route,false);
     if(location.hash!=='#/'+target.route)location.hash='/'+target.route;
     const panel=$(target.id);if(!panel)return '已打开对应页面，暂未定位到原请求区。请按页面中的核对入口读取原记录。';
+    if(target.id==='mapReleaseView')setMapsTab('publishing');
+    if(target.id==='singleTaskPanel')setSimTab('single');
+    if(target.id==='scenarioAdvancedPanel')setSimTab('scenario');
     if(panel.tagName==='DETAILS')panel.open=true;
     const section=panel.closest?.('details');if(section)section.open=true;
     panel.scrollIntoView?.({block:'start',behavior:'smooth'});

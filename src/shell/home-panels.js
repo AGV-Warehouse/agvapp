@@ -20,8 +20,8 @@
       const action = item.confirm ? confirmButton(item.confirm, canOperate)
         : item.id && !item.acknowledged ? `<button type="button" class="button button-quiet button-small" data-ack-alert="${esc(item.id)}"${canOperate ? "" : disabledAttr("登录后可操作")}>知道了</button>`
         : item.route ? `<a href="#/${esc(item.route)}">查看</a>` : "";
-      return `<li class="attention-item ${item.level === "alert" ? "is-alert" : "is-warn"}${item.acknowledged ? " is-acknowledged" : ""}"><i aria-hidden="true"></i>` +
-        `<span>${item.vehicle ? `<strong>${esc(item.vehicle)}</strong> ` : ""}${esc(item.text)}` +
+      return `<li class="attention-item ${item.level === "alert" ? "is-alert" : "is-warn"}${item.engineering ? " is-engineering" : ""}${item.acknowledged ? " is-acknowledged" : ""}"><i aria-hidden="true"></i>` +
+        `<span>${item.engineering ? '<em class="eng-pill">工程</em>' : ""}${item.vehicle ? `<strong>${esc(item.vehicle)}</strong> ` : ""}${esc(item.text)}` +
         `${item.detail ? `<small>${esc(item.detail)}</small>` : ""}</span>${action}</li>`;
     }).join("");
   }

@@ -3,7 +3,7 @@
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const validId=id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id);
   const authorized=api=>!!(api.authorized&&api.deploymentConfirmed);
-  const date=value=>Number.isFinite(Date.parse(value))?new Date(value).toLocaleString():'更新时间未提供';
+  const date=value=>{if(!Number.isFinite(Date.parse(value)))return '更新时间未提供';const d=new Date(value),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;};
   class Controller {
     constructor(api,onChange=()=>{}){this.api=api;this.onChange=onChange;this.scope=null;this.keyRevision=null;this.sequence=0;this.destroyed=false;this.visible=false;this.query='';this.reset();}
     reset(){this.rows=[];this.selected=null;this.preview=null;this.loaded=false;this.loading=false;this.previewLoading=false;this.error='';this.previewError='';}
@@ -60,7 +60,7 @@
     function render(s){
       options.onSelectScene?.(s.filtered().some(r=>r.id===s.selected)&&s.preview?.id===s.selected?s.selected:null);
       input.disabled=!authorized(api);if(input.value!==s.query)input.value=s.query;refresh.disabled=!authorized(api)||s.loading;
-      if(!authorized(api)){content.innerHTML='<div class="scene-library-empty"><h3>连接你的场景库</h3><p>请使用右上角“操作员登录”读取已保存的场景。也可先在编辑器中搭建，保存时登录。</p></div>';return;}
+      if(!authorized(api)){content.innerHTML='<div class="scene-library-empty"><h3>连接你的场景库</h3><p>请使用右上角“登录”读取已保存的场景。也可先在编辑器中搭建，保存时登录。</p></div>';return;}
       if(s.error){content.innerHTML=`<p class="release-error" role="alert">${esc(s.error)}</p>`;return;}
       if(!s.loaded){content.innerHTML=`<p class="scene-library-empty" role="status">${s.loading?'正在读取已保存的场景…':'准备读取场景库…'}</p>`;return;}
       if(!s.rows.length){content.innerHTML='<div class="scene-library-empty"><h3>从第一块场地开始</h3><p>新建场景后，画场地、拉墙和放设备，再规划路线与停车工位。保存后即可在这里重开。</p><a class="button" href="scene-builder.html">建立第一个场景</a></div>';return;}

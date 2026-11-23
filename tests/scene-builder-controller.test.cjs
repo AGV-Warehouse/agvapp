@@ -119,3 +119,16 @@ test('undo to the saved baseline clears dirty while redo restores it',()=>{
  c.history('redo');assert.equal(c.dirty,true);
  c.change(original);assert.equal(c.dirty,false);assert.equal(c.revision,3);
 });
+
+test('loadDraft sets a clean example baseline without putting an empty canvas on undo',()=>{
+ const c=new Controller(api(async()=>{throw Error('no requests')}),{storage:storage()});
+ const example=draft();
+ c.loadDraft(example);
+ assert.equal(c.dirty,false);
+ assert.equal(c.undo.length,0);
+ assert.equal(c.redo.length,0);
+ c.change({...c.scene,name:'练习改名'});
+ assert.equal(c.dirty,true);assert.equal(c.undo.length,1);
+ c.history('undo');
+ assert.equal(c.scene.name,example.name);assert.equal(c.dirty,false);assert.equal(c.undo.length,0);
+});

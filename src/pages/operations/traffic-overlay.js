@@ -125,6 +125,7 @@
   // ids to SVG coordinates: points (id -> [x, y]) and paths (id -> [a, b]).
   function render({robots = [], orders = [], geometry, positions = new Map(), unit = 1, selected = [], context = {}}) {
     let routes = '', held = '', notes = '';
+    const placedNotes = [];
     robots.forEach((robot, index) => {
       const c = color(index);
       const focus = !selected.length || selected.includes(robot.id);
@@ -154,8 +155,19 @@
       const state = status(robot, robots, orders, context), at = positions.get(robot.id);
       if (state && state.level !== 'info' && at) {
         const width = (Math.max(90, state.text.length * 11.5) + 12) * unit;
-        notes += `<g class="traffic-note ${state.level}" pointer-events="none"><rect x="${at[0] + 14 * unit}" y="${at[1] - 34 * unit}" width="${width}" height="${20 * unit}" rx="${4 * unit}"/>` +
-          `<text x="${at[0] + 20 * unit}" y="${at[1] - 20 * unit}" font-size="${11 * unit}">${esc(state.text)}</text></g>`;
+        const height = 20 * unit, gap = 4 * unit;
+        const bx = at[0] + 14 * unit;
+        let by = at[1] - 34 * unit;
+        const overlaps = (x, y) => placedNotes.some(n => x < n.x + n.w + gap && x + width + gap > n.x && y < n.y + n.h + gap && y + height + gap > n.y);
+        if (overlaps(bx, by)) {
+          const offsets = [26 * unit, -58 * unit, 50 * unit, -82 * unit, 74 * unit];
+          for (const dy of offsets) {
+            if (!overlaps(bx, at[1] + dy)) { by = at[1] + dy; break; }
+          }
+        }
+        placedNotes.push({x: bx, y: by, w: width, h: height});
+        notes += `<g class="traffic-note ${state.level}" pointer-events="none"><rect x="${bx}" y="${by}" width="${width}" height="${height}" rx="${4 * unit}"/>` +
+          `<text x="${bx + 6 * unit}" y="${by + 14 * unit}" font-size="${11 * unit}">${esc(state.text)}</text></g>`;
         if (state.resource) {
           const target = geometry.paths.get(state.resource)?.[0] || geometry.points.get(state.resource);
           if (target) notes += `<path class="traffic-wait-link" d="M${at[0]} ${at[1]} L${target[0]} ${target[1]}" stroke-width="${2 * unit}" stroke-dasharray="${3 * unit} ${4 * unit}"/>`;

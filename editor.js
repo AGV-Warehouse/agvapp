@@ -1086,8 +1086,12 @@
       event.preventDefault();
       removeSelected();
     } else if (key === "escape") {
-      selected = null;
-      setTool("select");
+      if (embeddedWorkspace && !selected && mode === "select" && !document.querySelector("dialog[open]")) {
+        leaveWorkspace();
+      } else {
+        selected = null;
+        setTool("select");
+      }
     } else if (
       !(event.ctrlKey || event.metaKey || event.altKey) &&
       { v: "select", p: "point", l: "path", s: "station" }[key]
@@ -1103,6 +1107,22 @@
   root.PortalUpdates?.addGuard('map-editor',()=>dirty?'地图编辑器有未保存修改，请先保存或明确放弃修改，再更新。':busy?'地图编辑器正在处理，请等待完成后再更新。':root.PortalUpdates.apiBlocker(api));
   root.PortalUpdates?.ready();
   render();
+  const embeddedWorkspace=new URL(location.href).searchParams.get('embedded')==='1'&&parent!==window;
+  function requestParentAuth(){
+    if(!embeddedWorkspace||api.portalSessionURL?.()||api.authorized)return Promise.resolve();
+    return new Promise(resolve=>{
+      let settled=false;
+      const done=()=>{if(settled)return;settled=true;window.removeEventListener('message',onKey);clearTimeout(timer);resolve();};
+      const onKey=async e=>{
+        if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='fleet-editor-auth-key'||typeof e.data.key!=='string'||!e.data.key)return;
+        try{await api.loginPortal(e.data.key);}catch(_){}
+        done();
+      };
+      const timer=setTimeout(done,400);
+      window.addEventListener('message',onKey);
+      parent.postMessage({type:'fleet-editor-auth-request'},location.origin);
+    });
+  }
   run(async () => {
     const value = await api.request("map-background");
     defaultBackground = value.available ? value.map : null;
@@ -1116,8 +1136,7 @@
       fit();
       render();
     }
-  }).finally(() => { sessionReady = true; api.watchPortalSession(); });
-  const embeddedWorkspace=new URL(location.href).searchParams.get('embedded')==='1'&&parent!==window;
+  }).finally(() => { sessionReady = true; api.watchPortalSession().then(requestParentAuth); });
   function leaveWorkspace(){if(!discard())return;if(embeddedWorkspace)parent.postMessage({type:'fleet-editor-close'},location.origin);else location.href='./#/maps';}
   document.querySelectorAll('a[href="./#/maps"]').forEach(a=>a.onclick=e=>{e.preventDefault();leaveWorkspace();});
   window.addEventListener('message',e=>{if(!embeddedWorkspace||e.origin!==location.origin||e.source!==parent)return;if(e.data?.type==='fleet-editor-close-request')leaveWorkspace();});

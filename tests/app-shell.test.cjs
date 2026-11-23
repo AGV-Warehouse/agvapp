@@ -294,3 +294,18 @@ test('update review entry opens the relevant existing section and never bypasses
  assert.equal(h.context.location.hash.replace(/^#/,''),'/simulation');assert.equal(h.elements.get('singleTaskPanel').open,true);
  assert.ok(!h.api.requests.some(p=>p.includes('commands')||p.includes('/controls')));
 });
+
+test('engineering workbenches switch tabs cleanly and hide sim video modes when not managed SIM',async()=>{
+ const h=boot({publishing:true,simulation:true,hash:'#/maps'});await new Promise(setImmediate);
+ assert.equal(h.elements.get('overviewModes').hidden,true);
+ vm.runInNewContext('setMapsTab("history");',h.context);
+ assert.equal(h.elements.get('mapsWorkspace').dataset.mapsTab,'history');
+ assert.equal(h.elements.get('sceneHistoryPanel').open,true);
+ vm.runInNewContext('setMapsTab("publishing");',h.context);
+ assert.equal(h.elements.get('mapsWorkspace').dataset.mapsTab,'publishing');
+ vm.runInNewContext('setSimTab("scenario");',h.context);
+ assert.equal(h.elements.get('simulationLiveBoard').dataset.simTab,'scenario');
+ assert.equal(h.elements.get('scenarioAdvancedPanel').open,true);
+ vm.runInNewContext('connectionCapabilities={environment:"SIM",activeEnvironment:{capabilities:["managed_services"]}};renderPortal();',h.context);
+ assert.equal(h.elements.get('overviewModes').hidden,false);
+});

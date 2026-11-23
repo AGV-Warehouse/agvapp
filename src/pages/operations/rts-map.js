@@ -201,11 +201,15 @@
       if (item) o.openDetails(item.dataset.objectId);
     });
 
-    svg.addEventListener('wheel', event => {
+    host.addEventListener('wheel', event => {
+      if (event.target.closest?.('.map-3d, .map-controls, .map-empty, .rts-command-card, .map-view-toggle')) return;
       event.preventDefault();
       if (glide) { root.cancelAnimationFrame(glide); glide = 0; }
-      const factor = Math.pow(1.0015, Math.max(-300, Math.min(300, event.deltaY * (event.deltaMode === 1 ? 33 : 1))));
-      zoomBy(factor, localPoint(event));
+      const rawY = Number.isFinite(event.deltaY) && event.deltaY !== 0 ? event.deltaY : -(event.wheelDelta || 0);
+      if (!rawY) return;
+      const factor = Math.pow(1.0015, Math.max(-300, Math.min(300, rawY * (event.deltaMode === 1 ? 33 : 1))));
+      const anchor = svg.getScreenCTM?.() && (event.clientX || event.clientY) ? localPoint(event) : null;
+      zoomBy(factor, anchor);
     }, {passive: false});
 
     // The whole live map control owns the right button (map, minimap, labels,
@@ -350,10 +354,11 @@
       finally { if (confirm.isConnected) confirm.disabled = false; }
     };
     doc.body.append(card);
-    const vw = root.innerWidth || 1200, vh = root.innerHeight || 800;
+    const vw = doc.documentElement?.clientWidth || root.innerWidth || 1200;
+    const vh = doc.documentElement?.clientHeight || root.innerHeight || 800;
     const rect = card.getBoundingClientRect?.() || {width: 280, height: 160};
-    card.style.left = `${Math.max(8, Math.min(x + 8, vw - rect.width - 8))}px`;
-    card.style.top = `${Math.max(8, Math.min(y + 8, vh - rect.height - 8))}px`;
+    card.style.left = `${Math.max(12, Math.min(x + 8, vw - rect.width - 12))}px`;
+    card.style.top = `${Math.max(12, Math.min(y + 8, vh - rect.height - 12))}px`;
     doc.addEventListener('keydown', key, true);
     doc.addEventListener('pointerdown', outside, true);
     (confirm || cancel).focus();

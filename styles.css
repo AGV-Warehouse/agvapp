@@ -1048,25 +1048,27 @@ h1 {
 }
 .map-background-caption {
   position: absolute;
-  bottom: 15px;
-  left: 16px;
-  max-width: calc(100% - 82px);
-  padding: 7px 10px;
+  top: 138px;
+  left: 12px;
+  max-width: min(260px, calc(100% - 82px));
+  padding: 6px 10px;
   border: 1px solid #e0e6f0;
   border-radius: 5px;
   background: #fffffff0;
   color: #778ba7;
   font-size: 10px;
-  line-height: 1.6;
+  line-height: 1.5;
   pointer-events: none;
+  z-index: 2;
 }
 .map-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  height: 35px;
-  padding: 0 15px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-height: 35px;
+  padding: 6px 15px;
   border-top: 1px solid var(--line);
   color: #8e9caf;
   font-size: 9px;
@@ -1074,7 +1076,8 @@ h1 {
 .map-legend {
   display: flex;
   align-items: center;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
 }
 .map-legend span {
   display: flex;
@@ -1403,7 +1406,10 @@ input[type="password"] {
   white-space: nowrap;
 }
 .table-scroll {
-  overflow: auto;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 table {
   width: 100%;
@@ -1883,23 +1889,29 @@ td .table-link {
 }
 @media (max-width: 680px) {
   .app-header {
-    height: 58px;
-    padding: 0 15px;
-    gap: 12px;
+    height: auto;
+    min-height: 52px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    gap: 6px 10px;
   }
   .brand {
     min-width: 0;
-    gap: 7px;
-    font-size: 20px;
+    gap: 6px;
+    font-size: 16px;
+    flex: 0 0 auto;
+  }
+  .brand-name {
+    font-size: 15px;
   }
   .brand-symbol {
-    height: 29px;
-    width: 29px;
+    height: 27px;
+    width: 27px;
     border-radius: 6px;
   }
   .brand-symbol .icon {
-    width: 21px;
-    height: 21px;
+    width: 19px;
+    height: 19px;
   }
   .brand small,
   .header-context,
@@ -1908,15 +1920,20 @@ td .table-link {
   }
   .header-right {
     margin-left: auto;
-    gap: 9px;
+    gap: 4px 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
   .header-right .button {
-    padding: 6px;
-    font-size: 10px;
+    padding: 5px 8px;
+    font-size: 11px;
     min-height: 30px;
   }
+  .header-right .lang-toggle {
+    min-width: 0;
+  }
   .connection-pill {
-    font-size: 9px;
+    font-size: 10px;
     gap: 5px;
   }
   .connection-pill i {
@@ -2330,14 +2347,15 @@ td .table-link {
   .portal-workspace,.receipt-workspace,.attention-panel { padding:14px; }
 }
 @media(max-width:680px) {
+  .app-layout, .workspace { overflow-x: clip; }
   .primary-nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2px; }
   .primary-nav .nav-item { width:100%; min-width:0; font-size:12px; flex-direction:row; min-height:44px; }
   .primary-nav .nav-item > span { display:inline; }
   .workspace-heading { align-items:flex-start; flex-direction:column; }
-  .workspace-actions { width:100%; flex-wrap:wrap; }
+  .workspace-actions { width:100%; max-width:none; padding-top:4px; justify-content:flex-start; flex-wrap:wrap; gap:6px; }
   .workspace-actions .button-pause { width:auto; min-width:0; padding:8px 10px; }
   .workspace-actions .button-pause span { display:inline; }
-  .workspace-actions .button { min-height:44px; }
+  .workspace-actions .button { min-height:40px; font-size:11px; padding:6px 10px; }
   .map-data-boundary { font-size:12px; }
   .receipt-workspace input { max-width:100%; }
 }
@@ -2530,7 +2548,7 @@ td .table-link {
 .rts-command-status[data-kind="ok"]{color:#1f7a4d}
 .rts-command-status[data-kind="error"]{color:#b4232c}
 .rts-command-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
-@media(max-width:700px){.rts-minimap{width:120px;height:84px}.rts-selection-bar{max-width:calc(100% - 160px);top:auto;bottom:56px}}
+@media(max-width:700px){.rts-minimap{width:104px;height:72px}.rts-selection-bar{left:10px;right:62px;top:auto;bottom:10px;transform:none;max-width:none;font-size:11px}.map-background-caption{top:90px;left:10px;max-width:calc(100% - 72px)}.map-controls{right:10px;bottom:10px}}
 .rts-intent path{fill:none;stroke:#f08a24;opacity:.9}
 .rts-intent circle{fill:#f08a2414;stroke:#f08a24;animation:rts-pulse 1.4s ease-in-out infinite}
 @keyframes rts-pulse{50%{opacity:.35}}
@@ -2549,20 +2567,21 @@ rect.traffic-held{stroke:none}
 .map-3d-canvas:active{cursor:grabbing}
 .map-3d-tools{position:absolute;right:14px;top:52px;display:flex;gap:4px;z-index:2}
 .map-3d-tools .button{padding:4px 10px;font-size:12px}
-.map-3d-hint{position:absolute;left:12px;bottom:8px;margin:0;font-size:11px;color:#6b7a90;background:rgba(255,255,255,.85);padding:3px 8px;border-radius:5px;pointer-events:none;z-index:2}
+.map-3d-hint{position:absolute;left:12px;right:64px;bottom:10px;width:fit-content;max-width:calc(100% - 76px);margin:0;font-size:11px;color:#6b7a90;background:rgba(255,255,255,.88);padding:4px 8px;border-radius:5px;pointer-events:none;z-index:2}
 .map-3d-message{position:absolute;inset:0;display:grid;place-items:center;color:#6b7a90;font-size:13px}
 .map-view-toggle{position:absolute;right:48px;top:14px;z-index:3;display:flex;background:#fff;border:1px solid #dde4ed;border-radius:7px;padding:2px;box-shadow:0 3px 9px #23355510}
 .map-view-toggle button{border:0;background:none;padding:4px 12px;font-size:12px;font-weight:600;color:#657a98;border-radius:5px;cursor:pointer}
 .map-view-toggle button[aria-pressed="true"]{background:#2f6fe4;color:#fff}
 .warehouse-map.view-3d .map-controls,.warehouse-map.view-3d .traffic-alerts{z-index:3}
-.warehouse-map.view-3d .map-compass,.warehouse-map.view-3d .rts-minimap,.warehouse-map.view-3d .rts-selection-bar,.warehouse-map.view-3d .map-focus-hint{display:none}
+.warehouse-map.view-3d .traffic-alerts{top:14px;bottom:auto;left:14px;right:170px;margin:0;max-width:calc(100% - 184px)}
+.warehouse-map.view-3d .map-compass,.warehouse-map.view-3d .rts-minimap,.warehouse-map.view-3d .rts-selection-bar,.warehouse-map.view-3d .map-focus-hint,.warehouse-map.view-3d .map-background-caption{display:none}
 .map-legend .legend-route{width:12px;height:3px;border-radius:2px;background:#2f6fe4}
 .map-legend .legend-held{width:12px;height:6px;border-radius:3px;background:rgba(47,111,228,.35)}
 .map-legend .legend-claimed{width:10px;height:6px;border-radius:1px;background:none;border:1px dashed #2f6fe4}
 .map-legend .legend-wait{width:12px;height:7px;border-radius:2px;background:#fff7e6;border:1px solid #e8a33d}
-.traffic-alerts{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);max-width:calc(100% - 420px);padding:7px 12px;border-radius:7px;background:#fff7e6;border:1px solid #e8a33d;color:#7a4b00;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2}
+.traffic-alerts{position:absolute;left:14px;right:64px;bottom:12px;width:fit-content;max-width:calc(100% - 78px);margin:0 auto;padding:7px 12px;border-radius:7px;background:#fff7e6;border:1px solid #e8a33d;color:#7a4b00;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2}
 .traffic-alerts[data-level="alert"]{background:#fdecec;border-color:#d64545;color:#a11d1d}
-@media(max-width:700px){.traffic-alerts{max-width:calc(100% - 24px);bottom:64px}}
+@media(max-width:700px){.traffic-alerts{left:10px;right:62px;bottom:48px;width:auto;max-width:none;margin:0;font-size:11px}.warehouse-map.view-3d .traffic-alerts{top:10px;bottom:auto;left:10px;right:110px;max-width:none}}
 
 /* ---- Operator shell -------------------------------------------------------
  * Operators see status, exceptions and tasks. Map publishing, simulation and
@@ -2624,7 +2643,7 @@ html.engineering-mode .app-header{box-shadow:inset 0 -2px 0 #e7b765}
 /* Version and update control lives in the header instead of floating over content. */
 .portal-update-slot{display:inline-flex;position:relative}
 .portal-update-slot .portal-update-panel{position:static;width:auto;padding:0;border:0;box-shadow:none;background:none;font-size:12px}
-.portal-update-slot .portal-update-panel summary{font-weight:500;color:#5b6b82;list-style:none;padding:6px 8px;border-radius:6px}
+.portal-update-slot .portal-update-panel summary{font-weight:500;color:#5b6b82;list-style:none;padding:6px 8px;border-radius:6px;white-space:nowrap}
 .portal-update-slot .portal-update-panel summary::-webkit-details-marker{display:none}
 .portal-update-slot .portal-update-panel[data-available="true"] summary{background:#e8f0ff;color:#2556c4;font-weight:600}
 /* First load: a small, styled splash instead of a bare browser dialog. */
@@ -2655,3 +2674,615 @@ table th{font-size:11px}table td{font-size:13px}
 .task-row .button-small{justify-self:end}
 .battery-source{margin-left:6px;font-size:10px;color:#7b889c;border:1px solid #d5deeb;border-radius:4px;padding:0 4px}
 #confirmStation{width:100%;margin-bottom:8px}
+
+/* ---- Engineering Mode UI hierarchy & workbench organization ---------------
+ * Replace flat vertical walls with clear card boundaries, segmented workbench
+ * tabs, compact engineering disclosures, and quiet scope/audit callouts. */
+.eng-pill {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-bottom: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #edf2fa;
+  border: 1px solid #d5e0f0;
+  color: #466089;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.attention-list li.is-engineering i {
+  background: #7c93b5;
+}
+.attention-list li.is-engineering {
+  background: #fafcff;
+}
+.drawer-sim-action {
+  width: 100%;
+  margin-top: 12px;
+}
+
+/* Segmented workbench tabs for Maps & Simulation workspaces. */
+.eng-workbench-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  background: #e9eff7;
+  border: 1px solid #dbe4f0;
+  border-radius: 10px;
+}
+.eng-workbench-tabs [role="tab"] {
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #50637e;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.eng-workbench-tabs [role="tab"]:hover {
+  color: #243855;
+  background: #ffffff80;
+}
+.eng-workbench-tabs [role="tab"][aria-selected="true"] {
+  background: #fff;
+  color: #2555be;
+  border-color: #d6e1f2;
+  box-shadow: 0 1px 3px #182b4914;
+}
+
+/* Carded engineering disclosures (operations context, kernel records, receipts). */
+.context-disclosure {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  margin: 0 0 14px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px #182b4906;
+}
+.context-disclosure > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3b506e;
+  background: #fafcff;
+}
+.context-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.context-disclosure > summary::before {
+  content: "▸";
+  color: #6b81a0;
+  font-size: 11px;
+  transition: transform 0.15s;
+}
+.context-disclosure[open] > summary::before {
+  content: "▾";
+}
+.context-disclosure[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+.context-disclosure .portal-context {
+  margin-top: 0;
+  padding: 10px 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  background: #f6f9fd;
+}
+.context-disclosure .portal-context > span {
+  background: #fff;
+  border: 1px solid #e3eaf4;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #3f536f;
+}
+
+/* Operations map engineering telemetry strip: compact, single-surface muted footer. */
+.map-data-boundary {
+  padding: 7px 15px;
+  background: #f8fafd;
+  border-top: 1px solid #ecf1f7;
+  color: #6b7c93;
+  font-size: 11px;
+  line-height: 1.5;
+}
+#livePoseCaption.map-data-boundary {
+  border-top: 0;
+  padding-top: 2px;
+  padding-bottom: 8px;
+  color: #3e5574;
+  font-weight: 500;
+}
+
+/* RTS workspace card on operations: compact single-bar when disabled/idle. */
+#rtsWorkspace {
+  padding: 16px 20px;
+  border-radius: 10px;
+  margin-top: 15px;
+  margin-bottom: 0;
+  gap: 10px;
+}
+#rtsWorkspace[data-rts-compact="true"] {
+  padding: 11px 16px;
+}
+#rtsWorkspace[data-rts-compact="true"] #rtsRunView {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+#rtsWorkspace[data-rts-compact="true"] .release-heading h2 {
+  font-size: 13px;
+  margin: 0;
+  color: #3d516e;
+}
+#rtsWorkspace[data-rts-compact="true"] #rtsRunView > p {
+  margin: 0;
+  font-size: 12px;
+  color: #6c7d94;
+}
+
+/* Carded kernel records & local browser receipt drawers. */
+.kernel-records-disclosure,
+.local-receipt-tools {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 14px 0 0;
+  overflow: hidden;
+  box-shadow: 0 1px 3px #182b4906;
+}
+.kernel-records-disclosure > summary,
+.local-receipt-tools > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #364b67;
+  background: #fafcff;
+}
+.kernel-records-disclosure > summary::-webkit-details-marker,
+.local-receipt-tools > summary::-webkit-details-marker {
+  display: none;
+}
+.kernel-records-disclosure > summary::before,
+.local-receipt-tools > summary::before {
+  content: "▸";
+  color: #6b81a0;
+  font-size: 11px;
+}
+.kernel-records-disclosure[open] > summary::before,
+.local-receipt-tools[open] > summary::before {
+  content: "▾";
+}
+.kernel-records-disclosure[open] > summary,
+.local-receipt-tools[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+.kernel-records-disclosure .lower-panel {
+  margin-top: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.local-receipt-tools > .fine-print {
+  margin: 12px 16px 0;
+  padding: 8px 12px;
+  background: #f7f9fc;
+  border-left: 3px solid #cbd7e8;
+  border-radius: 6px;
+  color: #5b6d86;
+}
+.local-receipt-tools > #receiptView {
+  padding: 14px 16px 16px;
+}
+#receiptView h2 {
+  font-size: 15px;
+  color: #243752;
+}
+#receiptView > p {
+  font-size: 12px;
+  color: #62748c;
+}
+#receiptView button {
+  background: #fff;
+  border: 1px solid #cfd9e7;
+  border-radius: 7px;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #374c69;
+}
+#receiptView button:not(:disabled):hover {
+  background: #f3f7fc;
+  border-color: #b4c3d8;
+}
+#receiptView > input {
+  border-radius: 7px;
+  padding: 8px 11px;
+  font-size: 12px;
+}
+#fleetReleaseSummary {
+  background: #f8fafd;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: #5a6c85;
+}
+#fleetReleaseSummary h3 {
+  font-size: 13px;
+  margin: 0 0 6px;
+  color: #2d4260;
+}
+
+/* Maps workspace: transparent outer shell + tabbed elevated cards. */
+#mapsWorkspace {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  gap: 14px;
+}
+#mapsWorkspace[data-maps-tab="scenes"] > #sceneHistoryPanel,
+#mapsWorkspace[data-maps-tab="scenes"] > .advanced-publishing {
+  display: none;
+}
+#mapsWorkspace[data-maps-tab="history"] > #sceneLibraryView,
+#mapsWorkspace[data-maps-tab="history"] > .advanced-publishing {
+  display: none;
+}
+#mapsWorkspace[data-maps-tab="publishing"] > #sceneLibraryView,
+#mapsWorkspace[data-maps-tab="publishing"] > #sceneHistoryPanel {
+  display: none;
+}
+#mapsWorkspace > #sceneLibraryView,
+#mapsWorkspace > #sceneHistoryPanel,
+#mapsWorkspace > .advanced-publishing {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px 22px;
+  margin: 0;
+  box-shadow: 0 2px 6px #182b4908;
+}
+#mapsWorkspace > #sceneHistoryPanel > summary,
+#mapsWorkspace > .advanced-publishing > summary {
+  display: none;
+}
+#mapsWorkspace .scene-history {
+  margin-top: 0;
+}
+#mapsWorkspace .scene-library-note,
+#mapsWorkspace .advanced-publishing-note {
+  padding: 8px 12px;
+  margin: 8px 0;
+  background: #f7f9fc;
+  border-left: 3px solid #cbd7e8;
+  border-radius: 6px;
+  color: #5b6e87;
+  font-size: 12px;
+  line-height: 1.55;
+  max-width: none;
+}
+#mapsWorkspace .scene-library-heading h2 {
+  font-size: 20px;
+}
+#mapsWorkspace .scene-library-tools {
+  margin: 14px 0 10px;
+  padding: 12px 14px;
+  background: #f7f9fc;
+  border: 1px solid #e4ebf4;
+  border-radius: 9px;
+}
+#mapsWorkspace .scene-library-preview {
+  background: #fafcff;
+}
+
+/* Simulation workspace: structured two-tier elevated cards + tabbed console. */
+#simulationWorkspace {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  gap: 16px;
+}
+#simulationEnvironmentView {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px 22px;
+  box-shadow: 0 2px 6px #182b4908;
+}
+#simulationEnvironmentView .sim-environment {
+  padding: 0;
+}
+#simulationEnvironmentView .sim-environment-heading h2 {
+  font-size: 20px;
+}
+#simulationEnvironmentView .sim-demo-steps {
+  margin: 14px 0;
+}
+#simulationEnvironmentView .sim-demo-steps li {
+  display: flex;
+  flex-direction: column;
+  background: #f8fafd;
+  border: 1px solid #dfe7f3;
+  border-radius: 10px;
+  padding: 15px 16px;
+  transition: border-color 0.15s;
+}
+#simulationEnvironmentView .sim-demo-steps li:hover {
+  border-color: #c2d2eb;
+}
+#simulationEnvironmentView .sim-demo-steps p {
+  flex: 1;
+  min-height: 36px;
+  margin: 9px 0 12px;
+}
+#simulationEnvironmentView .sim-demo-steps .button {
+  align-self: flex-start;
+}
+#simulationEnvironmentView .sim-environment-footer {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #edf2f8;
+}
+#simulationEnvironmentView .sim-environment-note {
+  max-width: none;
+  font-size: 12px;
+  padding: 9px 12px;
+  background: #f7f9fc;
+  border: 1px solid #e4ebf4;
+  border-radius: 8px;
+}
+#simulationEnvironmentView .sim-environment-evidence {
+  margin-top: 10px;
+  padding: 8px 12px;
+  background: #f7f9fc;
+  border: 1px solid #e4ebf4;
+  border-radius: 8px;
+}
+
+#simulationLiveBoard {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px 22px 22px;
+  box-shadow: 0 2px 6px #182b4908;
+  display: grid;
+  gap: 16px;
+}
+#simulationLiveBoard .single-task-panel,
+#simulationLiveBoard .sim-fault-panel,
+#simulationLiveBoard .scenario-advanced {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
+#simulationLiveBoard .single-task-panel > summary,
+#simulationLiveBoard .sim-fault-panel > summary,
+#simulationLiveBoard .scenario-advanced > summary {
+  display: none;
+}
+#simulationLiveBoard[data-sim-tab="single"] #simFaultPanel,
+#simulationLiveBoard[data-sim-tab="single"] #scenarioAdvancedPanel {
+  display: none;
+}
+#simulationLiveBoard[data-sim-tab="scenario"] #singleTaskPanel,
+#simulationLiveBoard[data-sim-tab="scenario"] #simFaultPanel,
+#simulationLiveBoard[data-sim-tab="scenario"] #simulationDemoGrid:not(.has-viewer) {
+  display: none;
+}
+#simulationLiveBoard[data-sim-tab="fault"] #singleTaskPanel,
+#simulationLiveBoard[data-sim-tab="fault"] #scenarioAdvancedPanel {
+  display: none;
+}
+.sim-panel-shortcut {
+  display: none;
+}
+
+/* Inset sub-cards & unified control system across Map Release, Single Run, Scenario, Fault. */
+#mapReleaseView .release-columns,
+#simulationRunView .release-columns {
+  gap: 16px;
+  margin-top: 14px;
+}
+#mapReleaseView .release-columns > section,
+#simulationRunView .release-columns > section,
+#scenarioView .scenario-columns > section {
+  background: #f8fafd;
+  border: 1px solid #e2e9f3;
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+#mapReleaseView .release-columns > section > h3,
+#simulationRunView .release-columns > section > h3,
+#scenarioView .scenario-columns > section > h3 {
+  margin: 0 0 12px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid #e4ebf5;
+  font-size: 14px;
+  color: #233855;
+}
+#simulationRunView .release-columns > section {
+  display: flex;
+  flex-direction: column;
+}
+#simulationRunView .release-columns > section > a[href="#/events"] {
+  margin-top: auto;
+  padding-top: 12px;
+  align-self: flex-start;
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+}
+#simulationRunView .release-columns > section > a[href="#/events"]:hover {
+  text-decoration: underline;
+}
+#simulationRunView > p,
+#scenarioView > p,
+#mapReleaseView > p {
+  font-size: 12px;
+  color: #5c6e87;
+  line-height: 1.6;
+}
+#simulationRunView label,
+#mapReleaseView label {
+  font-size: 12px;
+  color: #3f526d;
+  gap: 5px;
+  margin: 10px 0;
+}
+#simulationRunView select,
+#mapReleaseView input,
+#mapReleaseView select,
+#mapReleaseView textarea {
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid #cfd9e7;
+  border-radius: 7px;
+  background: #fff;
+  font-size: 12px;
+}
+#simulationRunView button,
+#mapReleaseView button {
+  min-height: 36px;
+  padding: 7px 13px;
+  border: 1px solid #cfd9e7;
+  border-radius: 7px;
+  background: #fff;
+  color: #364b68;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 0.15s, border-color 0.15s;
+}
+#simulationRunView button:not(:disabled):hover,
+#mapReleaseView button:not(:disabled):hover {
+  background: #f1f5fc;
+  border-color: #b4c3d8;
+}
+#simulationRunView [data-run-action="start"],
+#mapReleaseView [data-release-action="publish"] {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+#simulationRunView [data-run-action="start"]:not(:disabled):hover,
+#mapReleaseView [data-release-action="publish"]:not(:disabled):hover {
+  background: #2d58cb;
+  border-color: #2d58cb;
+}
+#simulationRunView .run-history-details {
+  margin-top: 14px;
+  border-top: 1px solid #e2e9f3;
+  padding-top: 10px;
+}
+#simulationRunView details > summary,
+#mapReleaseView details > summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: #425a79;
+  padding: 4px 0;
+}
+.release-notice {
+  background: #fffbf0;
+  border: 1px solid #f0ddb3;
+  border-left: 3px solid #d4962a;
+  border-radius: 8px;
+  padding: 10px 13px;
+  color: #745019 !important;
+  font-size: 12px !important;
+  line-height: 1.55;
+}
+.release-error {
+  background: #fff5f5;
+  border: 1px solid #f0c9c7;
+  border-left: 3px solid #c9443e;
+  border-radius: 8px;
+  padding: 10px 13px;
+  color: #9c302a !important;
+  font-size: 12px !important;
+  line-height: 1.55;
+}
+.release-known {
+  border-radius: 8px;
+  font-size: 12px;
+}
+#scenarioView .scenario-steps fieldset {
+  background: #fff;
+  border-color: #dce5f0;
+  border-radius: 9px;
+}
+#simFaultView .fault-intro {
+  background: #f5f8fd;
+  border: 1px solid #dde6f2;
+  border-left: 3px solid #6c90d4;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  font-size: 12px;
+  color: #4b5f7a;
+  max-width: none;
+}
+#simFaultView .fault-robot {
+  background: #fafcff;
+  border-color: #dce5f0;
+}
+#simFaultView .fault-robot header {
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e8eef6;
+}
+#simFaultView h4 {
+  font-size: 13px;
+  margin: 14px 0 8px;
+  color: #2b405d;
+}
+#simFaultView .fault-robot h4 {
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .eng-workbench-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  }
+  .eng-workbench-tabs [role="tab"] {
+    padding: 7px 8px;
+    text-align: center;
+  }
+  #mapsWorkspace > #sceneLibraryView,
+  #mapsWorkspace > #sceneHistoryPanel,
+  #mapsWorkspace > .advanced-publishing,
+  #simulationEnvironmentView,
+  #simulationLiveBoard {
+    padding: 14px;
+  }
+  #mapReleaseView .release-columns > section,
+  #simulationRunView .release-columns > section,
+  #scenarioView .scenario-columns > section {
+    padding: 12px;
+  }
+  .context-disclosure .portal-context {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

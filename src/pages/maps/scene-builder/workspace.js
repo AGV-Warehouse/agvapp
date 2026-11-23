@@ -2,6 +2,7 @@
   'use strict';
   const $=id=>document.getElementById(id),M=SceneBuilderModel,W=SceneWorkcellModel;
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const formatDateTime=v=>{const d=new Date(v);if(!Number.isFinite(d.getTime()))return '时间未提供';const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;};
   const api=new FleetAPI(()=>{},()=>{},onSessionChange);
   let sessionReady=false,sessionRevision=null,sessionAction=false;
   let selected=null,tool='select',discardAction=null,knownScope=null,canvas=null,generationUI=null,publicationUI=null,networkUI=null,floorplan=null,workcellUI=null,placing=null,routeMode=false;
@@ -55,11 +56,22 @@
       (!!controller.sceneScope&&controller.sceneScope!==api.scope)||!controller.scene.site||
       !controller.scene.navigation?.points.length;
   }
+  function clearanceReason(){
+    if(!api.authorized)return '请先登录操作员会话，再检查画布净空。';
+    if(!api.deploymentConfirmed)return '正在确认服务器连接。';
+    if(controller.busy||controller.pending)return '请等待当前保存核对完成。';
+    if(!controller.scene.site)return '请先建立场地。';
+    if(!controller.scene.navigation?.points.length)return '请先在“规划路线”中添加点位和路线。';
+    return '';
+  }
   function renderClearance(){
     clearance.render();
     const disabled=clearanceDisabled()||clearance.loading();
+    const title=disabled?clearanceReason():'';
     $('sceneCheckClearance').disabled=disabled;
+    $('sceneCheckClearance').title=title;
     $('sceneLocateClearance').disabled=disabled;
+    $('sceneLocateClearance').title=title;
     $('sceneLocateClearance').hidden=!controller.scene.navigation?.points.length;
   }
   function checkClearance(){
@@ -127,7 +139,7 @@
   function commitName(){const value=$('sceneName').value.trim();if(value===controller.scene.name)return true;try{controller.change({...controller.scene,name:value});return true;}catch(error){message(error.message,true);return false;}}
   $('sceneName').oninput=e=>{try{controller.change({...controller.scene,name:e.target.value});}catch(error){message(error.message,true);}};
   $('sceneName').onchange=()=>commitName();
-  $('sceneStartSize').onclick=createSite;$('sceneUndo').onclick=()=>{if(requireWorkcellApplied()){controller.history('undo');choose(null);}};$('sceneRedo').onclick=()=>{if(requireWorkcellApplied()){controller.history('redo');choose(null);}};
+  $('sceneStartSize').onclick=createSite;$('sceneUndo').onclick=()=>{if(requireWorkcellApplied()){controller.history('undo');choose(null);message('已撤销上一步。');}};$('sceneRedo').onclick=()=>{if(requireWorkcellApplied()){controller.history('redo');choose(null);message('已重做。');}};
   $('sceneZoomIn').onclick=()=>canvas.zoom(1);$('sceneZoomOut').onclick=()=>canvas.zoom(-1);$('sceneFit').onclick=()=>canvas.fit();
   function renderAccess(){
     $('sceneAccess').textContent=api.authorized?'操作员已登录':'操作员登录';
@@ -198,12 +210,15 @@
     finally {sessionAction=false;render();}
   };
   $('sceneSave').onclick=()=>{if(!requireWorkcellApplied()||!requireCalibrationDone()||!commitProperties())return;if(!commitName())return;if(!api.authorized){$('sceneAccessDialog').showModal();return;}act(()=>controller.save(),`场景已保存，可从“打开场景”重新载入。`);};
-  $('sceneOpen').onclick=async()=>{if(!requireWorkcellApplied())return;if(!api.authorized){$('sceneAccessDialog').showModal();return;}if(await act(()=>controller.list())){$('sceneCatalog').innerHTML=controller.catalog.length?controller.catalog.map(s=>`<div class="scene-catalog-row"><div><strong>${esc(s.name)}</strong><small>修订 ${s.revision} · ${esc(new Date(s.updatedAt).toLocaleString())}</small></div><button class="button" data-open-scene="${esc(s.id)}">打开</button></div>`).join(''):'<p>草稿库里还没有场景。建立场地后点击“保存场景”。</p>';$('sceneOpenDialog').showModal();}};
+  $('sceneOpen').onclick=async()=>{if(!requireWorkcellApplied())return;if(!api.authorized){$('sceneAccessDialog').showModal();return;}if(await act(()=>controller.list())){$('sceneCatalog').innerHTML=controller.catalog.length?controller.catalog.map(s=>`<div class="scene-catalog-row"><div><strong>${esc(s.name)}</strong><small>修订 ${s.revision} · ${esc(formatDateTime(s.updatedAt))}</small></div><button class="button" data-open-scene="${esc(s.id)}">打开</button></div>`).join(''):'<p>草稿库里还没有场景。建立场地后点击“保存场景”。</p>';$('sceneOpenDialog').showModal();}};
   $('sceneCatalog').onclick=e=>{const b=e.target.closest('[data-open-scene]');if(!b)return;withDiscard(async()=>{$('sceneOpenDialog').close();if(await act(()=>controller.open(b.dataset.openScene),'已打开保存的场景。')){floorplan.reset();choose(null);render();setTool('select');canvas.fit();}});};
   $('sceneNew').onclick=()=>withDiscard(()=>{floorplan.reset();controller.fresh();modePanel('geometry');choose(null);setTool('select');canvas.fit();message('');});
   $('sceneKeepEditing').onclick=()=>{$('sceneDiscardDialog').close();discardAction=null;};$('sceneDiscard').onclick=()=>{const fn=discardAction;discardAction=null;$('sceneDiscardDialog').close();fn?.();};document.querySelectorAll('[data-close-dialog]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
   window.addEventListener('beforeunload',e=>{if(controller.dirty||controller.pending||propertyDirty||editingFloorplan()||workcellUI?.hasUnapplied()){e.preventDefault();e.returnValue='';}});
-  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();$('sceneSave').click();}});
+  document.addEventListener('keydown',e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();$('sceneSave').click();return;}
+    if(e.key==='Escape'&&embedded&&!e.defaultPrevented&&!document.querySelector('dialog[open]')&&!placing&&!editingFloorplan()&&tool==='select'&&(!routeMode||networkUI?.activeTool()==='network-select')&&e.target!==$('sceneCanvas'))leaveEditor();
+  });
   function savedScene(){return {id:controller.id,revision:controller.revision,scene:controller.scene,dirty:controller.dirty,pending:controller.pending,busy:controller.busy||!api.authorized||!api.deploymentConfirmed,scope:api.scope,keyRevision:api.keyRevision};}
   publicationUI=ScenePublicationUI.mount($('scenePublicationView'),api,{getSavedScene:savedScene});
   generationUI=SceneGenerationUI.mount($('sceneGenerationView'),api,{getSavedScene:savedScene,onFrozen:release=>publicationUI.select(release),onPlan(){
@@ -241,14 +256,29 @@
   document.addEventListener('click',e=>{const a=e.target.closest('a[href]');if(!a)return;const u=new URL(a.href,location.href);if(u.origin===location.origin&&u.pathname==='/'&&u.hash==='#/simulation'&&u.searchParams.get('task')==='scene'){e.preventDefault();leaveEditor('simulation');}});
   document.querySelectorAll('a[href="./#/maps"]').forEach(a=>a.onclick=e=>{e.preventDefault();leaveEditor();});
   window.addEventListener('message',e=>{if(!embedded||e.origin!==location.origin||e.source!==parent)return;if(e.data?.type==='fleet-editor-close-request')leaveEditor();});
+  function requestParentAuth(){
+    if(!embedded||api.portalSessionURL?.()||api.authorized)return Promise.resolve();
+    return new Promise(resolve=>{
+      let settled=false;
+      const done=()=>{if(settled)return;settled=true;window.removeEventListener('message',onKey);clearTimeout(timer);resolve();};
+      const onKey=async e=>{
+        if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='fleet-editor-auth-key'||typeof e.data.key!=='string'||!e.data.key)return;
+        try{await api.loginPortal(e.data.key);}catch(_){}
+        done();
+      };
+      const timer=setTimeout(done,400);
+      window.addEventListener('message',onKey);
+      parent.postMessage({type:'fleet-editor-auth-request'},location.origin);
+    });
+  }
   const exampleParams=new URL(location.href).searchParams;
   if(exampleParams.get('example')==='fab-transfer') {
     $('sceneExampleGuide').hidden=false;
-    if(!exampleParams.has('sceneId')) {controller.change(SceneExample.create());message('示例已打开为独立练习副本。可直接修改；点击保存后才写入当前服务器。');}
+    if(!exampleParams.has('sceneId')) {controller.loadDraft(SceneExample.create());message('示例已打开为独立练习副本。可直接修改；点击保存后才写入当前服务器。');}
   }
   render();canvas.fit();
   sessionReady=true;
-  api.watchPortalSession().then(()=>{if(!api.authorized&&!embedded&&exampleParams.has('sceneId'))openAccess();});
+  api.watchPortalSession().then(requestParentAuth).then(()=>{if(!api.authorized&&exampleParams.has('sceneId'))openAccess();});
   window.PortalUpdates?.addGuard('scene-editor',()=>{
     if(controller.dirty||propertyDirty||editingFloorplan()||workcellUI?.hasUnapplied()||placing)return '场景编辑器有未保存或未应用的修改（含工位与底图校准）。请先应用并保存，或明确放弃修改后关闭编辑器，再更新。';
     if(controller.busy||controller.pending)return '场景正在保存或保存结果待核对，请先核对原保存结果，再更新。';

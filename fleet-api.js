@@ -10,18 +10,27 @@
   const object = value => value && typeof value==="object" && !Array.isArray(value);
   const timestamp = value => typeof value==="string" && /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
   const TASK_ACTIONS=["move","pick","drop","wait","charge"];
+  const WHEN_BUSY=["reject","queue"];
+  const validWhenBusy=command=>!("whenBusy" in command) || WHEN_BUSY.includes(command.whenBusy);
   function validTransport(command) {
     const keys=Object.keys(command).filter(k=>k!=="type");
-    return keys.every(k=>k==="robotId" || k==="steps") && (!("robotId" in command) || identifier(command.robotId)) &&
+    return keys.every(k=>k==="robotId" || k==="steps" || k==="whenBusy") && (!("robotId" in command) || identifier(command.robotId)) &&
+      validWhenBusy(command) &&
       Array.isArray(command.steps) && command.steps.length>=1 && command.steps.length<=8 &&
       command.steps.every(step=>object(step) && Object.keys(step).length===2 && identifier(step.station) && TASK_ACTIONS.includes(step.action));
   }
   function validCommand(command) {
     if(!object(command)) return false;
     if(command.type==="create_transport_order") return validTransport(command);
+    if(command.type==="create_order") {
+      const keys=Object.keys(command);
+      return keys.every(k=>["type","robotId","destination","whenBusy"].includes(k)) &&
+        identifier(command.robotId) && identifier(command.destination) && validWhenBusy(command);
+    }
     if(command.type==="confirm_station_action") return Object.keys(command).length===2 && identifier(command.robotId);
     if(command.type==="acknowledge_alert") return Object.keys(command).length===2 && typeof command.alertId==="string" && /^[A-Z_]{3,32}:[A-Za-z0-9_.:-]{1,160}$/.test(command.alertId);
-    const fields=command.type==="create_order"?["type","robotId","destination"]:command.type==="pause" || command.type==="resume"?["type","robotId"]:command.type==="cancel_order"?["type","orderId"]:command.type==="finish_stopped_run"?["type","runId","orderId","robotId","releaseId","sourceId"]:[];
+    if(command.type==="cancel_order") return Object.keys(command).length===2 && typeof command.orderId==="string" && /^(?:fleet|queue)-[a-f0-9]{32}$/.test(command.orderId);
+    const fields=command.type==="pause" || command.type==="resume"?["type","robotId"]:command.type==="finish_stopped_run"?["type","runId","orderId","robotId","releaseId","sourceId"]:[];
     return fields.length && Object.keys(command).length===fields.length && fields.every(k=>k==="type" || (k==="orderId" ? /^fleet-[a-f0-9]{32}$/.test(command[k]) : k==="releaseId" ? /^[a-f0-9]{32}$/.test(command[k]) : identifier(command[k])));
   }
   function validReceipt(value,id) {

@@ -82,7 +82,7 @@
     <header class="app-header">
       <a class="brand" href="./" aria-label="AGV 车队首页"><span class="brand-symbol"><svg class="icon"><use href="#i-node" /></svg></span><span class="brand-name">AGV 车队</span></a>
       <div class="header-context">
-        <span class="context-divider">/</span><span id="headerView">运行总览</span><span class="environment-label" title="当前连接的运行环境">—</span>
+        <span class="context-divider">/</span><span id="headerView">运行总览</span><span class="environment-label" title="当前连接的运行环境" hidden></span>
       </div>
       <div class="header-right">
         <div id="connectionPill" class="connection-pill" role="status">
@@ -91,7 +91,7 @@
         <button id="engineeringToggle" class="button button-quiet engineering-toggle" type="button" aria-pressed="false" title="显示地图发布、仿真和诊断工具">工程模式</button><span id="portalUpdateSlot" class="portal-update-slot"></span><span class="header-divider"></span
         ><button id="accessButton" class="button button-quiet">
           <svg class="icon"><use href="#i-lock" /></svg
-          ><span id="accessLabel">操作员登录</span>
+          ><span id="accessLabel">登录</span>
         </button>
       </div>
     </header>
@@ -186,17 +186,27 @@
         </section>
         </details>
         <p id="replayContextNote" class="release-notice" hidden>历史只读 · 当前运行在此视图暂停更新，返回后重新核对。</p>
-        <section id="mapsWorkspace" class="panel portal-workspace" hidden aria-label="地图与发布">
+        <section id="mapsWorkspace" class="panel portal-workspace" data-maps-tab="scenes" hidden aria-label="地图与发布">
+          <div id="mapsWorkbenchTabs" class="eng-workbench-tabs" role="tablist" aria-label="地图与发布工作区">
+            <button type="button" role="tab" data-maps-tab="scenes" aria-selected="true">我的场景</button>
+            <button type="button" role="tab" data-maps-tab="history" aria-selected="false">场景档案与修订</button>
+            <button type="button" role="tab" data-maps-tab="publishing" aria-selected="false">ROS 地图与发布</button>
+          </div>
           <div id="sceneLibraryView"><div class="scene-builder-entry"><div><h2>我的场景</h2><p>打开已保存的场地继续规划，或从空场地开始。</p></div><a class="button button-primary" href="scene-builder.html">新建场景</a></div></div>
           <details id="sceneHistoryPanel" class="scene-history-panel"><summary>场景档案 · 修订、版本与运行</summary><div id="sceneHistoryView"></div></details>
           <details class="advanced-publishing"><summary>高级：ROS 地图草稿、发布与历史</summary><p class="advanced-publishing-note">从机器人保存的 ROS 地图开始时使用。新建仿真场景请用上方的“新建场景”。</p><div id="mapReleaseView"><h2>地图草稿工作区</h2><p>发布服务尚未读取。</p><a class="button" href="editor.html">打开地图编辑器</a></div></details>
         </section>
-        <section id="simulationWorkspace" class="panel portal-workspace" hidden aria-label="虚拟实验">
+        <section id="simulationWorkspace" class="panel portal-workspace" hidden aria-label="仿真工作台">
           <div id="simulationEnvironmentView"></div>
-          <div id="simulationLiveBoard">
+          <div id="simulationLiveBoard" data-sim-tab="single">
+            <div id="simWorkbenchTabs" class="eng-workbench-tabs" role="tablist" aria-label="仿真控制台分区">
+              <button type="button" role="tab" data-sim-tab="single" aria-selected="true">单次任务与车辆处理</button>
+              <button type="button" role="tab" data-sim-tab="scenario" aria-selected="false">多车作业方案</button>
+              <button type="button" role="tab" data-sim-tab="fault" aria-selected="false" id="simFaultTab">故障注入</button>
+            </div>
             <div id="simulationDemoGrid" class="simulation-demo-grid">
             <section id="simulationViewerPanel" class="simulation-viewer-panel" hidden><div class="panel-heading"><h2>Gazebo 仿真直播</h2><span class="viewer-readonly">只读</span></div><p>执行或处理车辆任务请打开“单次任务与车辆处理”。</p><div id="simulationViewerHost" hidden></div></section>
-            <details id="singleTaskPanel" class="single-task-panel" open><summary>单次任务与车辆处理</summary><button type="button" class="button" id="backToScenarioBoard">查看多车作业方案</button><div id="simulationRunView" tabindex="-1"><h2>单次任务 · 车辆操作</h2><p>等待连接身份确认。</p></div></details>
+            <details id="singleTaskPanel" class="single-task-panel" open><summary>单次任务与车辆处理</summary><div class="sim-panel-shortcut"><button type="button" class="button button-quiet button-small" id="backToScenarioBoard">查看多车作业方案</button></div><div id="simulationRunView" tabindex="-1"><h2>单次任务 · 车辆操作</h2><p>等待连接身份确认。</p></div></details>
             <details id="simFaultPanel" class="sim-fault-panel"><summary>故障注入 · 急停、安全区域、电量</summary><div id="simFaultView"></div></details>
             </div>
             <details id="scenarioAdvancedPanel" class="scenario-advanced"><summary>多车作业方案与历史记录</summary><div id="scenarioView" tabindex="-1"><h2>作业方案</h2><p>等待连接身份确认。</p></div></details>

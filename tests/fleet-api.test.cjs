@@ -222,3 +222,28 @@ test('scene clearance checks require operator access and bind the response witho
   await pending;
   assert.equal(api.scopeBoundRequests,0);
 });
+
+test('queued dispatch, transport orders, queue cancel, station confirm and alert ack pass validation',async()=>{
+  const sent=[];
+  const scope=context(async(url,options)=>{
+    const body=JSON.parse(options.body);
+    sent.push(body.command);
+    return {ok:true,json:async()=>({status:'ACCEPTED',result:{id:'ok',queued:body.command.whenBusy==='queue'}})};
+  });
+  const api=new scope.FleetAPI(()=>{},()=>{});
+  api.key='secret';api.configureDeployment({});api.authorized=true;
+  const queuedOrder=await api.order({robotId:'LAB-01',to:'S-1',whenBusy:'queue',requestId:'req-order-q'});
+  assert.equal(queuedOrder.queued,true);
+  await api.transport({robotId:'LAB-02',steps:[{station:'S-1',action:'pick'},{station:'S-2',action:'drop'}],whenBusy:'queue',requestId:'req-tr-q'});
+  await api.transport({steps:[{station:'S-3',action:'charge'}],whenBusy:'reject',requestId:'req-tr-auto'});
+  await api.cancel('queue-'+'a'.repeat(32));
+  await api.confirmStation('LAB-01');
+  await api.acknowledgeAlert('ORDER_FAILED:fleet-'+'b'.repeat(32));
+  assert.deepEqual(sent.map(c=>c.type),['create_order','create_transport_order','create_transport_order','cancel_order','confirm_station_action','acknowledge_alert']);
+  assert.equal(sent[0].whenBusy,'queue');
+  assert.equal(sent[1].whenBusy,'queue');
+  assert.equal(sent[2].robotId,undefined);
+  await assert.rejects(api.order({robotId:'LAB-01',to:'S-1',whenBusy:'invalid'}),/Invalid command/);
+  await assert.rejects(api.transport({steps:[{station:'S-1',action:'move'}],whenBusy:'invalid'}),/Invalid command/);
+  await assert.rejects(api.cancel('bad-id'),/Invalid command/);
+});

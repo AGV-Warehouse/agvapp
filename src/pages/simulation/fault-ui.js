@@ -159,9 +159,10 @@
         unsupported = false;
         if (!busy) error = '';
       } catch (e) {
-        if (e.code === 'SIM_FAULT_SCOPE') {
+        if (['SIM_FAULT_SCOPE', 'SIM_PUBLISH_DISABLED'].includes(e.code)) {
           unsupported = true;
           state = null;
+          schedule();
         } else {
           error = MESSAGES[e.code] || '故障状态尚未读取，请稍后刷新。';
         }
@@ -186,7 +187,7 @@
 
     function schedule() {
       if (timer !== null) root.clearInterval(timer);
-      timer = visible && !destroyed ? root.setInterval(() => refresh({ fromPoll: true }), POLL_MS) : null;
+      timer = visible && !destroyed && !unsupported ? root.setInterval(() => refresh({ fromPoll: true }), POLL_MS) : null;
     }
 
     container.addEventListener('click', (event) => {
