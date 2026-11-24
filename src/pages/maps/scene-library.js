@@ -6,7 +6,28 @@
   const date=value=>{if(!Number.isFinite(Date.parse(value)))return '更新时间未提供';const d=new Date(value),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;};
   class Controller {
     constructor(api,onChange=()=>{}){this.api=api;this.onChange=onChange;this.scope=null;this.keyRevision=null;this.sequence=0;this.destroyed=false;this.visible=false;this.query='';this.reset();}
-    reset(){this.rows=[];this.selected=null;this.preview=null;this.loaded=false;this.loading=false;this.previewLoading=false;this.error='';this.previewError='';}
+    reset(){this.rows=[];this.selected=null;this.preview=null;this.loaded=false;this.loading=false;this.previewLoading=false;this.error='';this.previewError='';this.hub=null;this.hubBusy=false;this.hubMessage='';this.hubError='';}
+    async loadHub(){
+      if(this.destroyed||!authorized(this.api))return;
+      try{
+        const res=await this.api.request('hub/scene');
+        if(!this.destroyed)this.hub=res&&typeof res.enabled==='boolean'?res:null;
+      }catch(_){this.hub=null;}
+      this.emit();
+    }
+    async publishToHub(sceneId,revision){
+      if(this.destroyed||!authorized(this.api)||this.hubBusy)return;
+      this.hubBusy=true;this.hubMessage='';this.hubError='';this.emit();
+      try{
+        const res=await this.api.request('hub/publish',{sceneId,revision});
+        this.hubMessage=`已直发至本地调度中心（地图 ${res.summary?.mapId||''}，${res.summary?.stationCount||0} 个工位）。`;
+        await this.loadHub();
+      }catch(e){
+        this.hubError=e.message||'本地中心直发失败，请检查在途任务与场景路网。';
+      }finally{
+        this.hubBusy=false;this.emit();
+      }
+    }
     bind(){if(this.scope===this.api.scope&&this.keyRevision===this.api.keyRevision)return false;this.sequence++;this.scope=this.api.scope;this.keyRevision=this.api.keyRevision;this.reset();this.query='';return true;}
     context(){return {scope:this.api.scope,key:this.api.keyRevision,sequence:this.sequence};}
     current(c){return !this.destroyed&&authorized(this.api)&&c.scope===this.api.scope&&c.key===this.api.keyRevision&&c.sequence===this.sequence;}
@@ -23,6 +44,7 @@
       }catch(_){if(this.current(c)){this.rows=[];this.preview=null;this.selected=null;this.loaded=false;this.error='场景库暂时无法读取。请检查本页权限或连接，再刷新列表。';}}
       finally{if(this.current(c)){this.loading=false;this.emit();}}
       if(this.current(c)&&this.selected)await this.select(this.selected);
+      if(this.current(c))void this.loadHub();
     }
     async select(id){
       this.bind();if(!authorized(this.api)||this.loading||!this.rows.some(r=>r.id===id))return;
@@ -63,10 +85,13 @@
       if(!authorized(api)){content.innerHTML='<div class="scene-library-empty"><h3>连接你的场景库</h3><p>请使用右上角“登录”读取已保存的场景。也可先在编辑器中搭建，保存时登录。</p></div>';return;}
       if(s.error){content.innerHTML=`<p class="release-error" role="alert">${esc(s.error)}</p>`;return;}
       if(!s.loaded){content.innerHTML=`<p class="scene-library-empty" role="status">${s.loading?'正在读取已保存的场景…':'准备读取场景库…'}</p>`;return;}
-      if(!s.rows.length){content.innerHTML='<div class="scene-library-empty"><h3>从第一块场地开始</h3><p>新建场景后，画场地、拉墙和放设备，再规划路线与停车工位。保存后即可在这里重开。</p><a class="button" href="scene-builder.html">建立第一个场景</a></div>';return;}
+      const hubStatusCard=s.hub?.enabled?`<div class="hub-publish-box"><h4>本地调度中心直发（Hub Mode）</h4><p>${s.hub.active?`当前生效：${esc(s.hub.active.mapId)}（修订 r${esc(s.hub.active.revision)} · ${esc(s.hub.active.manufacturer)}）`:'尚未通过 Hub 模式发布场景。直发会写入本地 openTCS 路网并同步 3D 场景（有在途订单时自动拒绝）。'}</p>${s.hubMessage?`<p class="hub-publish-ok" role="status">${esc(s.hubMessage)}</p>`:''}${s.hubError?`<p class="release-error" role="alert">${esc(s.hubError)}</p>`:''}</div>`:'';
+      if(!s.rows.length){content.innerHTML=`<div class="scene-library-empty"><h3>从第一块场地开始</h3><p>新建场景后，画场地、拉墙和放设备，再规划路线与停车工位。保存后即可在这里重开。</p><a class="button" href="scene-builder.html">建立第一个场景</a></div>${hubStatusCard}`;return;}
       const rows=s.filtered(),selectedVisible=rows.some(r=>r.id===s.selected),p=selectedVisible?s.preview:null,scene=p?.scene,nav=scene?.navigation;
-      content.innerHTML=`<div class="scene-library-grid" ${s.loading?'aria-busy="true"':''}><section class="scene-library-list" aria-label="已保存的场景"><p class="scene-library-count">${rows.length} 个场景${s.loading?' · 正在刷新':''}</p>${rows.map(r=>`<button type="button" class="scene-library-row ${r.id===s.selected?'selected':''}" data-scene-select="${esc(r.id)}" aria-pressed="${r.id===s.selected}" ${s.loading?'disabled':''}><strong>${esc(r.name)}</strong><span>修订 ${r.revision} · 已保存草稿</span><small>${esc(date(r.updatedAt))}</small></button>`).join('')||'<p class="scene-library-empty">没有找到匹配的场景。请修改搜索内容。</p>'}</section><section class="scene-library-preview" aria-label="所选场景预览">${selectedVisible&&s.previewLoading?'<p role="status">正在读取所选场景…</p>':selectedVisible&&s.previewError?`<p class="release-error" role="alert">${esc(s.previewError)}</p>`:p?`<div class="scene-library-preview-heading"><h3>${esc(scene.name)}</h3><span>草稿 · 修订 ${p.revision}</span></div><div class="scene-library-map">${previewSVG(scene)}</div><p class="scene-library-legend">深色：墙和设备 · 蓝色：路线 · 绿色：停车点${root.SceneWorkcellModel?.list(scene).length?' · 虚线：规划工位':''}</p><dl class="scene-library-facts"><div><dt>场地尺寸</dt><dd>${scene.site?esc(scene.site.width)+' × '+esc(scene.site.depth)+' m':'尚未建立'}</dd></div><div><dt>墙体 / 障碍</dt><dd>${scene.walls?.length||0} / ${scene.obstacles?.length||0}</dd></div><div><dt>路线 / 停车工位</dt><dd>${nav?.paths?.length||0} / ${nav?.stations?.length||0}</dd></div></dl><p class="scene-library-note">预览不代表净空或车辆准入已通过。继续编辑将打开服务器上的最新修订；已有发布和运行保留原版本。</p><a class="button button-primary" href="scene-builder.html?sceneId=${esc(p.id)}">打开场景继续编辑</a>${options.onOpenHistory?'<button type="button" class="button" data-scene-history-open>查看修订与使用记录</button>':''}`:'<p>选择左侧场景查看预览。</p>'}</section></div>`;
+      const hubCard=s.hub?.enabled&&p?`<div class="hub-publish-box"><h4>本地调度中心直发（Hub Mode）</h4><p>${s.hub.active?`当前生效：${esc(s.hub.active.mapId)}（修订 r${esc(s.hub.active.revision)} · ${esc(s.hub.active.manufacturer)}）`:'尚未通过 Hub 模式发布场景。直发会写入本地 openTCS 路网并同步 3D 场景（有在途订单时自动拒绝）。'}</p>${s.hubMessage?`<p class="hub-publish-ok" role="status">${esc(s.hubMessage)}</p>`:''}${s.hubError?`<p class="release-error" role="alert">${esc(s.hubError)}</p>`:''}<button type="button" class="button" data-scene-hub-publish ${s.hubBusy||!nav?.points?.length?'disabled':''}>${s.hubBusy?'正在直发…':'直发此修订到本地 openTCS'}</button></div>`:'';
+      content.innerHTML=`<div class="scene-library-grid" ${s.loading?'aria-busy="true"':''}><section class="scene-library-list" aria-label="已保存的场景"><p class="scene-library-count">${rows.length} 个场景${s.loading?' · 正在刷新':''}</p>${rows.map(r=>`<button type="button" class="scene-library-row ${r.id===s.selected?'selected':''}" data-scene-select="${esc(r.id)}" aria-pressed="${r.id===s.selected}" ${s.loading?'disabled':''}><strong>${esc(r.name)}</strong><span>修订 ${r.revision} · 已保存草稿</span><small>${esc(date(r.updatedAt))}</small></button>`).join('')||'<p class="scene-library-empty">没有找到匹配的场景。请修改搜索内容。</p>'}</section><section class="scene-library-preview" aria-label="所选场景预览">${selectedVisible&&s.previewLoading?'<p role="status">正在读取所选场景…</p>':selectedVisible&&s.previewError?`<p class="release-error" role="alert">${esc(s.previewError)}</p>`:p?`<div class="scene-library-preview-heading"><h3>${esc(scene.name)}</h3><span>草稿 · 修订 ${p.revision}</span></div><div class="scene-library-map">${previewSVG(scene)}</div><p class="scene-library-legend">深色：墙和设备 · 蓝色：路线 · 绿色：停车点${root.SceneWorkcellModel?.list(scene).length?' · 虚线：规划工位':''}</p><dl class="scene-library-facts"><div><dt>场地尺寸</dt><dd>${scene.site?esc(scene.site.width)+' × '+esc(scene.site.depth)+' m':'尚未建立'}</dd></div><div><dt>墙体 / 障碍</dt><dd>${scene.walls?.length||0} / ${scene.obstacles?.length||0}</dd></div><div><dt>路线 / 停车工位</dt><dd>${nav?.paths?.length||0} / ${nav?.stations?.length||0}</dd></div></dl><p class="scene-library-note">预览不代表净空或车辆准入已通过。继续编辑将打开服务器上的最新修订；已有发布和运行保留原版本。</p><a class="button button-primary" href="scene-builder.html?sceneId=${esc(p.id)}">打开场景继续编辑</a>${options.onOpenHistory?'<button type="button" class="button" data-scene-history-open>查看修订与使用记录</button>':''}${hubCard}`:'<p>选择左侧场景查看预览。</p>'}</section></div>`;
       content.querySelector('[data-scene-history-open]')?.addEventListener('click',()=>options.onOpenHistory?.());
+      content.querySelector('[data-scene-hub-publish]')?.addEventListener('click',()=>{if(p)void controller.publishToHub(p.id,p.revision);});
       for(const button of content.querySelectorAll('[data-scene-select]'))button.addEventListener('click',()=>controller.select(button.dataset.sceneSelect));
     }
     input.addEventListener('input',()=>controller.search(input.value));refresh.addEventListener('click',()=>controller.refresh());controller.bind();render(controller);

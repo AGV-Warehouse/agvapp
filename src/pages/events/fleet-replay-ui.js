@@ -149,6 +149,10 @@
       this.speed = 1;
       this.mode = '2d';
       this.rangeKey = '1h';
+      this.markerFilter = 'all';
+      this.windowFromMs = null;
+      this.windowToMs = null;
+      this.authRequired = false;
       this.loading = false;
       this.error = '';
     }
@@ -166,10 +170,30 @@
       return f?.modelHash ? this.models[f.modelHash] || null : null;
     }
 
+    filteredMarkers() {
+      if (this.markerFilter === 'all') return this.markers;
+      return this.markers.filter((m) => {
+        const k = String(m.kind || '');
+        if (this.markerFilter === 'alert') return k.includes('ALERT') || k.includes('ERROR');
+        if (this.markerFilter === 'order') return k.includes('ORDER');
+        if (this.markerFilter === 'link') return k.includes('OFFLINE') || k.includes('UPSTREAM') || k.includes('PAUSED');
+        return true;
+      });
+    }
+
+    exportUrl(format = 'jsonl') {
+      const base = String(this.api.apiBase || '/api/v1/').replace(/\/?$/, '/');
+      const params = new URLSearchParams({ format });
+      if (Number.isFinite(this.windowFromMs)) params.set('from_ms', String(Math.floor(this.windowFromMs)));
+      if (Number.isFinite(this.windowToMs)) params.set('to_ms', String(Math.floor(this.windowToMs)));
+      return `${base}recorder/export?${params.toString()}`;
+    }
+
     async refresh(rangeKey = this.rangeKey) {
       this.rangeKey = rangeKey;
       this.loading = true;
       this.error = '';
+      this.authRequired = false;
       this.playing = false;
       this.emit();
       try {
@@ -178,7 +202,9 @@
         const nowMs = status?.newestTsMs || Date.now();
         const spans = { '15m': 15 * 60e3, '1h': 3600e3, '24h': 24 * 3600e3, all: null };
         const span = spans[rangeKey];
-        const fromParam = span ? `?from_ms=${Math.max(0, Math.floor(nowMs - span))}&to_ms=${Math.floor(nowMs)}` : '';
+        this.windowFromMs = span ? Math.max(0, Math.floor(nowMs - span)) : null;
+        this.windowToMs = span ? Math.floor(nowMs) : null;
+        const fromParam = span ? `?from_ms=${this.windowFromMs}&to_ms=${this.windowToMs}` : '';
         const [segData, frameData] = await Promise.all([
           this.api.request('recorder/segments' + fromParam),
           this.api.request('recorder/frames' + (fromParam ? `${fromParam}&limit=600` : '?limit=600')),
@@ -189,7 +215,12 @@
         this.models = frameData?.models || {};
         this.index = this.frames.length ? this.frames.length - 1 : 0;
       } catch (e) {
-        this.error = '无法读取服务器黑匣子录像：' + (e.message || '请稍后重试');
+        if (e.status === 401 || e.status === 403) {
+          this.authRequired = true;
+          this.error = '请先登录后查看或导出全时段黑匣子录像。';
+        } else {
+          this.error = '无法读取服务器黑匣子录像：' + (e.message || '请稍后重试');
+        }
       } finally {
         this.loading = false;
         this.emit();
@@ -199,18 +230,26 @@
     async loadWindow(fromMs, toMs) {
       this.loading = true;
       this.error = '';
+      this.authRequired = false;
       this.playing = false;
+      this.windowFromMs = Math.floor(fromMs);
+      this.windowToMs = Math.floor(toMs);
       this.emit();
       try {
         const data = await this.api.request(
-          `recorder/frames?from_ms=${Math.floor(fromMs)}&to_ms=${Math.floor(toMs)}&limit=600`,
+          `recorder/frames?from_ms=${this.windowFromMs}&to_ms=${this.windowToMs}&limit=600`,
         );
         this.frames = data?.frames || [];
         this.models = data?.models || {};
         this.markers = data?.markers || this.markers;
         this.index = 0;
       } catch (e) {
-        this.error = '读取该时段录像失败：' + (e.message || '请稍后重试');
+        if (e.status === 401 || e.status === 403) {
+          this.authRequired = true;
+          this.error = '请先登录后查看或导出全时段黑匣子录像。';
+        } else {
+          this.error = '读取该时段录像失败：' + (e.message || '请稍后重试');
+        }
       } finally {
         this.loading = false;
         this.emit();
@@ -387,7 +426,9 @@
       const sig = JSON.stringify([
         controller.loading,
         controller.error,
+        controller.authRequired,
         controller.rangeKey,
+        controller.markerFilter,
         controller.mode,
         wallMode,
         controller.speed,
@@ -403,6 +444,7 @@
       renderedSignature = sig;
       const st = controller.status;
       const frame = controller.currentFrame();
+      const visibleMarkers = controller.filteredMarkers();
       const rangeLabels = [
         ['15m', '最近 15 分钟'],
         ['1h', '最近 1 小时'],
@@ -418,7 +460,9 @@
               <p class="blackbox-status">${
                 st
                   ? `${st.recording ? '持续录制中' : st.enabled ? '录像服务已就绪' : '录制已停用'} · 已记录 ${st.frameCount} 帧 · ${st.markerCount} 个关键事件 · 占用 ${formatBytes(st.dbBytes)}（保留 ${st.retentionDays} 天）`
-                  : '等待读取录像机状态…'
+                  : controller.authRequired
+                    ? '需要登录后读取服务器录像。'
+                    : '等待读取录像机状态…'
               }</p>
             </div>
             <div class="blackbox-range-bar">
@@ -429,14 +473,17 @@
                 )
                 .join('')}
               <button type="button" class="button button-small" data-bb-refresh ${controller.loading ? 'disabled' : ''}>刷新录像</button>
+              <a class="button button-small" data-bb-export href="${esc(controller.exportUrl('jsonl'))}" download ${!controller.frames.length || controller.authRequired ? 'aria-disabled="true"' : ''}>导出 JSONL</a>
             </div>
           </div>
           ${controller.error ? `<p class="release-error" role="alert">${esc(controller.error)}</p>` : ''}
           ${controller.loading ? '<p class="blackbox-empty" role="status">正在读取历史录像帧…</p>' : ''}
           <div class="blackbox-controls">
             <button type="button" class="button button-primary button-small" data-bb-play ${!controller.frames.length ? 'disabled' : ''}>${controller.playing ? '暂停' : '播放'}</button>
-            <button type="button" class="button button-small" data-bb-marker="-1" ${!controller.markers.length ? 'disabled' : ''}>上一事件</button>
-            <button type="button" class="button button-small" data-bb-marker="1" ${!controller.markers.length ? 'disabled' : ''}>下一事件</button>
+            <button type="button" class="button button-small" data-bb-step="-1" ${!controller.frames.length ? 'disabled' : ''}>上一帧</button>
+            <button type="button" class="button button-small" data-bb-step="1" ${!controller.frames.length ? 'disabled' : ''}>下一帧</button>
+            <button type="button" class="button button-small" data-bb-marker="-1" ${!visibleMarkers.length ? 'disabled' : ''}>上一事件</button>
+            <button type="button" class="button button-small" data-bb-marker="1" ${!visibleMarkers.length ? 'disabled' : ''}>下一事件</button>
             <label class="blackbox-speed">倍速
               <select data-bb-speed aria-label="黑匣子回放倍速">
                 ${[0.5, 1, 2, 4, 8].map((v) => `<option value="${v}" ${controller.speed === v ? 'selected' : ''}>${v}×</option>`).join('')}
@@ -464,9 +511,17 @@
             <aside class="blackbox-side">
               <div class="blackbox-card" data-bb-snapshot></div>
               <div class="blackbox-card">
-                <h4>关键事件跳转（${controller.markers.length}）</h4>
+                <div class="blackbox-card-head">
+                  <h4>关键事件跳转（${visibleMarkers.length}）</h4>
+                  <select data-bb-marker-filter aria-label="筛选关键事件">
+                    <option value="all" ${controller.markerFilter === 'all' ? 'selected' : ''}>全部事件</option>
+                    <option value="alert" ${controller.markerFilter === 'alert' ? 'selected' : ''}>仅告警</option>
+                    <option value="order" ${controller.markerFilter === 'order' ? 'selected' : ''}>仅订单</option>
+                    <option value="link" ${controller.markerFilter === 'link' ? 'selected' : ''}>连接与暂停</option>
+                  </select>
+                </div>
                 <ol class="blackbox-markers">${
-                  controller.markers
+                  visibleMarkers
                     .slice(-20)
                     .reverse()
                     .map(
@@ -497,9 +552,23 @@
         b.addEventListener('click', () => void controller.refresh(b.dataset.bbRange)),
       );
       container.querySelector('[data-bb-play]')?.addEventListener('click', () => controller.togglePlay());
+      container.querySelectorAll('[data-bb-step]').forEach((b) =>
+        b.addEventListener('click', () => {
+          controller.playing = false;
+          controller.seekIndex(controller.index + Number(b.dataset.bbStep));
+        }),
+      );
       container.querySelectorAll('[data-bb-marker]').forEach((b) =>
         b.addEventListener('click', () => controller.stepMarker(Number(b.dataset.bbMarker))),
       );
+      container.querySelector('[data-bb-marker-filter]')?.addEventListener('change', (e) => {
+        controller.markerFilter = e.target.value || 'all';
+        renderedSignature = '';
+        render();
+      });
+      container.querySelector('[data-bb-export]')?.addEventListener('click', (e) => {
+        if (e.currentTarget.getAttribute('aria-disabled') === 'true') e.preventDefault();
+      });
       container.querySelector('[data-bb-speed]')?.addEventListener('change', (e) => {
         controller.speed = Number(e.target.value) || 1;
       });
@@ -550,7 +619,7 @@
           dispose3d();
           return;
         }
-        if (!loadedOnce) {
+        if (!loadedOnce || (controller.authRequired && api.authorized)) {
           loadedOnce = true;
           void controller.refresh();
         } else {

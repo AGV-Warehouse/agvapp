@@ -155,14 +155,15 @@
         vehicles.push({id: pose.id, color: '#8a94a6', x: pose.x, y: pose.y, yaw: Number.isFinite(pose.yaw) ? pose.yaw : null, note: null});
       }
     }
-    const stations = (model?.stations || []).filter(finite).map(s => ({id: s.id, label: s.label || s.name || s.id, x: s.x, y: s.y}));
+    const stations = (model?.stations || []).filter(finite).map(s => ({id: s.id, label: s.label || s.name || s.id, x: s.x, y: s.y, locked: s.locked === true}));
+    const lockedLanes = (model?.paths || []).filter(p => p.locked === true && lines.has(p.id)).map(p => lines.get(p.id));
     const halts = (model?.points || []).filter(finite).filter(p => !String(p.id).includes('~')).map(p => ({id: p.id, x: p.x, y: p.y}));
-    return {bounds: bounds(model, cleanScene), scene: cleanScene, lanes: [...lines.values()], points: halts, stations, routes, held, claimed, vehicles};
+    return {bounds: bounds(model, cleanScene), scene: cleanScene, lanes: [...lines.values()], lockedLanes, points: halts, stations, routes, held, claimed, vehicles};
   }
 
   // Signature of the parts that need new meshes (not vehicle motion).
   function layoutKey(view) {
-    return JSON.stringify([view.lanes, view.stations, view.points, view.scene]);
+    return JSON.stringify([view.lanes, view.lockedLanes || [], view.stations, view.points, view.scene]);
   }
   function trafficKey(view) {
     return JSON.stringify([view.routes, view.held, view.claimed, view.vehicles.map(v => [v.id, v.color, v.note?.text])]);
@@ -487,6 +488,10 @@
       layout.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(grid), new THREE.LineBasicMaterial({color: 0xd3dae4})));
       const laneMaterial = new THREE.MeshStandardMaterial({color: 0xa9b6c8, roughness: 0.9});
       for (const lane of view.lanes) layout.add(strip(THREE, lane, 0.1, LIFT.lane, laneMaterial));
+      if (view.lockedLanes?.length) {
+        const lockedLaneMat = new THREE.MeshStandardMaterial({color: 0xd64545, roughness: 0.7});
+        for (const lane of view.lockedLanes) layout.add(strip(THREE, lane, 0.13, LIFT.lane + 0.004, lockedLaneMat));
+      }
       const pointMaterial = new THREE.MeshStandardMaterial({color: 0x8a9ab0});
       for (const point of view.points) {
         const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.01, 16), pointMaterial);
@@ -494,12 +499,16 @@
         layout.add(disc);
       }
       const stationMaterial = new THREE.MeshStandardMaterial({color: 0x5b6b82, roughness: 0.6});
+      const lockedStationMat = new THREE.MeshStandardMaterial({color: 0xd64545, roughness: 0.5});
       for (const station of view.stations) {
-        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 0.5), new THREE.MeshStandardMaterial({color: 0xd6deea}));
+        const isLocked = station.locked === true;
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 0.5), new THREE.MeshStandardMaterial({color: isLocked ? 0xf8d7da : 0xd6deea}));
         pad.position.set(station.x, 0.01, -station.y);
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), stationMaterial);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), isLocked ? lockedStationMat : stationMaterial);
         post.position.set(station.x - 0.25, 0.25, -station.y - 0.25);
-        const label = textSprite(THREE, station.label, {size: 0.22, color: '#33435a'});
+        const label = textSprite(THREE, isLocked ? `${station.label}（封锁）` : station.label, isLocked
+          ? {size: 0.22, color: '#9c2323', background: 'rgba(255,240,240,0.95)', border: '#d64545'}
+          : {size: 0.22, color: '#33435a'});
         label.position.set(station.x, 0.62, -station.y);
         layout.add(pad, post, label);
       }
@@ -668,7 +677,7 @@
       if (layoutNow !== layoutSignature) { buildLayout(); layoutSignature = layoutNow; }
       if (trafficNow !== trafficSignature) { buildTraffic(); trafficSignature = trafficNow; }
       syncVehicles();
-      if (!fitted && (view.points.length || view.stations.length)) {
+      if (!fitted && (view.points.length || view.stations.length || view.scene?.site || view.scene?.walls?.length || view.scene?.obstacles?.length)) {
         fitted = true; resize(); fit();
         orbit.target.copy(goal.target); orbit.distance = goal.distance; orbit.azimuth = goal.azimuth; orbit.tilt = goal.tilt;
       }

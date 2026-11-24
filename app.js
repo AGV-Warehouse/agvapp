@@ -55,6 +55,7 @@ let loadingModel = false,
   taskHistoryView = null,
   eventHistoryView = null,
   fleetReplayView = null,
+  fleetAnalyticsView = null,
   eventsTab = "history",
   replayActive = false,
   publicationBlockReason = "",
@@ -218,6 +219,25 @@ function rawBadge(robot) {
         : "online";
   return `<span class="status-badge ${style}">${esc(label)}</span>`;
 }
+let fleetFilter = "all";
+function vehicleModeOf(robot) {
+  if (robot?.mode && ["ACTIVE", "DRAIN", "MAINTENANCE"].includes(robot.mode)) return robot.mode;
+  if (robot?.integrationLevel && robot.integrationLevel !== "TO_BE_UTILIZED") return "DRAIN";
+  return "ACTIVE";
+}
+function vehicleModeBadge(robot) {
+  const mode = vehicleModeOf(robot);
+  const meta = {
+    ACTIVE: ["online", "在线接单"],
+    DRAIN: ["warn", "排空下线"],
+    MAINTENANCE: ["alert", "维保锁定"],
+  }[mode] || ["online", mode];
+  return `<span class="status-badge ${meta[0]}">${esc(meta[1])}</span>`;
+}
+function stationGroups() {
+  const groups = (connectionCapabilities || api.capabilities)?.stationGroups;
+  return groups && typeof groups === "object" ? Object.entries(groups).filter(([, list]) => Array.isArray(list) && list.length) : [];
+}
 function renderFleet() {
   const online = connected();
   $("totalCount").textContent = stateReceived ? robots.length : "—";
@@ -265,16 +285,22 @@ function renderFleet() {
       .join("") ||
       `<div class="sidebar-empty">${icon(term ? "search" : "robot")}<strong>${term ? "没有匹配车辆" : "暂无车辆"}</strong><p>${term ? "请尝试其他车辆名称。" : "车辆接入后会显示在这里。"}</p></div>`,
   );
+  const filteredFleet = visible.filter((r) => {
+    if (fleetFilter === "online") return online && r.online && !r.stale && vehicleModeOf(r) === "ACTIVE";
+    if (fleetFilter === "busy") return online && r.status === "EXECUTING" && !r.stale;
+    if (fleetFilter === "attention") return !online || !r.online || r.stale || r.paused || r.status === "ERROR" || vehicleModeOf(r) !== "ACTIVE";
+    return true;
+  });
   html(
     "vehicleTable",
-    robots
+    filteredFleet
       .map(
         (r) =>
-          `<tr><td><button class="table-link" data-robot-id="${esc(r.id)}">${esc(r.id)}</button></td><td>${badge(r)}</td><td>${esc(r.location ? placeName(r.location) : "—")}</td><td title="${esc(OV.batterySourceText(r))}">${esc(OV.batteryText(r))}${r.batterySource === "SIMULATION_MODEL" ? '<small class="battery-source">仿真</small>' : ""}</td><td>${esc(taskText(r, context))}</td></tr>`,
+          `<tr><td><button class="table-link" data-robot-id="${esc(r.id)}">${esc(r.id)}</button></td><td>${badge(r)}</td><td>${vehicleModeBadge(r)}</td><td>${esc(r.location ? placeName(r.location) : "—")}</td><td title="${esc(OV.batterySourceText(r))}">${esc(OV.batteryText(r))}${r.batterySource === "SIMULATION_MODEL" ? '<small class="battery-source">仿真</small>' : ""}</td><td>${esc(taskText(r, context))}</td></tr>`,
       )
       .join(""),
   );
-  $("vehiclesEmpty").hidden = robots.length > 0;
+  $("vehiclesEmpty").hidden = filteredFleet.length > 0;
   html(
     "ordersTable",
     orders
@@ -311,9 +337,13 @@ function renderControls() {
   const robot = robots.find(item => item.id === dispatchRobotId),
     inspectedRobot = selectedObject?.kind === "robots" ? robots.find(item => item.id === selectedObject.id) : null,
     signedIn = api.authorized,
-    writable = Boolean(receiptSnapshot.canWrite),
+    writable = Boolean(receiptSnapshot.canWrite) && api.portalRole !== "viewer",
     ready = connected();
-  $("accessLabel").textContent = signedIn ? "已登录" : "登录";
+  $("accessLabel").textContent = signedIn
+    ? api.portalUsername
+      ? `${api.portalUsername} (${api.portalRole})`
+      : "已登录"
+    : "登录";
   $("inspectorAccess").textContent = signedIn
     ? writable ? "已登录" : "已登录 · 只能查看"
     : "仅查看 · 登录后可操作";
@@ -338,18 +368,23 @@ function renderControls() {
   if (pendingCommand?.robotId && !robots.some(r => r.id === pendingCommand.robotId))
     $("dispatchRobot").innerHTML += `<option value="${esc(pendingCommand.robotId)}">${esc(pendingCommand.robotId)}（原请求，当前未报告）</option>`;
   $("dispatchRobot").value = dispatchRobotId || "";
+  const groups = stationGroups();
+  const groupOptions = groups.length
+    ? `<optgroup label="工位池（自动选空闲）">${groups.map(([name, list]) => `<option value="group:${esc(name)}">工位池：${esc(name)}（${list.length} 个工位）</option>`).join("")}</optgroup>`
+    : "";
   html(
     "toPoint",
-    choices
+    (choices
       .map(
         (p) => `<option value="${esc(p.id)}">${esc(p.name || p.id)}</option>`,
       )
-      .join("") || '<option value="">没有已配置可用目的站</option>',
+      .join("") + groupOptions) || '<option value="">没有已配置可用目的站</option>',
   );
   const oldPickup = $("pickupPoint").value;
-  html("pickupPoint", choices.map((p) => `<option value="${esc(p.id)}">${esc(p.name || p.id)}</option>`).join(""));
-  if (choices.some((p) => p.id === oldPickup)) $("pickupPoint").value = oldPickup;
-  if (choices.some((p) => p.id === oldDestination))
+  html("pickupPoint", choices.map((p) => `<option value="${esc(p.id)}">${esc(p.name || p.id)}</option>`).join("") + groupOptions);
+  const validTarget = (val) => choices.some((p) => p.id === val) || groups.some(([name]) => `group:${name}` === val);
+  if (validTarget(oldPickup)) $("pickupPoint").value = oldPickup;
+  if (validTarget(oldDestination))
     $("toPoint").value = oldDestination;
   else if (pendingCommand?.destination) {
     $("toPoint").innerHTML += `<option value="${esc(pendingCommand.destination)}">${esc(pendingCommand.destination)}（原请求，当前不可用）</option>`;
@@ -431,26 +466,30 @@ function renderInspector() {
   let properties;
   if (selectedObject.kind === "robots") {
     const status = OV.vehicleStatus(object, operatorContext());
+    const mode = vehicleModeOf(object);
     $("robotState").textContent = status.label;
     $("robotState").className = "status-badge " + status.tone;
     properties = [
       ["当前位置", object.location ? placeName(object.location) : "未知"],
+      ["调度模式", { ACTIVE: "在线接单", DRAIN: "排空下线 (Drain)", MAINTENANCE: "维保锁定" }[mode] || mode],
       ["当前任务", taskText(object, operatorContext())],
       ["电量", object.battery == null ? "—" : `${OV.batteryText(object)}（${OV.batterySourceText(object)}）`],
     ];
     if (OV.engineeringEnabled())
       properties.push(
+        ["集成级别", object.integrationLevel || "—"],
         ["坐标", validXY(object) ? `${number(object.x)}, ${number(object.y)} m` : "未知"],
         ["速度", object.velocity == null ? "未知" : `${object.velocity} m/s`],
         ["订单号", object.task || "—"],
         ["原始状态", `${object.status || "—"} / ${object.processingState || "—"}`],
       );
   } else if (selectedObject.kind === "paths") {
-    $("robotState").textContent = object.locked === true ? "已封锁" : "路线";
-    $("robotState").className = "status-badge";
+    $("robotState").textContent = object.locked === true ? "已封锁" : "正常通行";
+    $("robotState").className = "status-badge " + (object.locked === true ? "alert" : "online");
     properties = [
       ["起点", placeName(object.source)],
       ["终点", placeName(object.target)],
+      ["封锁状态", object.locked === true ? "已封锁（禁止路由）" : "开放通行"],
       [
         "长度",
         Number.isFinite(object.length)
@@ -465,12 +504,16 @@ function renderInspector() {
       ],
     ];
   } else {
-    $("robotState").textContent = selectedObject.kind === "stations" ? "工位" : "点位";
-    $("robotState").className = "status-badge";
+    const lockedStation = selectedObject.kind === "stations" && object.locked === true;
+    $("robotState").textContent = lockedStation ? "工位已封锁" : selectedObject.kind === "stations" ? "工位" : "点位";
+    $("robotState").className = "status-badge" + (lockedStation ? " alert" : "");
     properties = [
       ["X", `${number(object.x)}${Number.isFinite(object.x) ? " m" : ""}`],
       ["Y", `${number(object.y)}${Number.isFinite(object.y) ? " m" : ""}`],
     ];
+    if (selectedObject.kind === "stations") {
+      properties.push(["封锁状态", lockedStation ? "已封锁（暂不可派车）" : "可用"]);
+    }
     if (object.links)
       properties.splice(2, 0, [
         "关联点位",
@@ -486,6 +529,40 @@ function renderInspector() {
       )
       .join(""),
   );
+  const actionsBox = $("objectControlActions");
+  if (actionsBox) {
+    const canAct = !busy && connected() && canOperate();
+    let actionHtml = "";
+    if (selectedObject.kind === "paths" && supports("lock_path")) {
+      const nextLocked = object.locked !== true;
+      actionHtml = `<button type="button" class="button ${nextLocked ? "button-pause" : "button-primary"}" data-lock-kind="path" data-resource-id="${esc(object.id)}" data-lock-next="${nextLocked}" ${canAct ? "" : "disabled"}>${nextLocked ? "封锁通道" : "解封通道"}</button>`;
+    } else if (selectedObject.kind === "stations" && supports("lock_location")) {
+      const nextLocked = object.locked !== true;
+      actionHtml = `<button type="button" class="button ${nextLocked ? "button-pause" : "button-primary"}" data-lock-kind="location" data-resource-id="${esc(object.id)}" data-lock-next="${nextLocked}" ${canAct ? "" : "disabled"}>${nextLocked ? "封锁工位" : "解封工位"}</button>`;
+    } else if (selectedObject.kind === "robots") {
+      const mode = vehicleModeOf(object);
+      const btns = [];
+      if (supports("set_vehicle_mode")) {
+        if (mode === "ACTIVE") {
+          btns.push(`<button type="button" class="button button-small" data-vehicle-mode="DRAIN" data-robot-id="${esc(object.id)}" ${canAct ? "" : "disabled"} title="当前任务完成后不再接新单">排空下线</button>`);
+          btns.push(`<button type="button" class="button button-small" data-vehicle-mode="MAINTENANCE" data-robot-id="${esc(object.id)}" ${canAct ? "" : "disabled"} title="维保模式并静音该车离线告警">维保锁定</button>`);
+        } else {
+          btns.push(`<button type="button" class="button button-small button-primary" data-vehicle-mode="ACTIVE" data-robot-id="${esc(object.id)}" ${canAct ? "" : "disabled"}>恢复接单</button>`);
+        }
+      }
+      if (supports("stop_charging"))
+        btns.push(`<button type="button" class="button button-small" data-vda-action="stop_charging" data-robot-id="${esc(object.id)}" ${canAct ? "" : "disabled"}>停止充电</button>`);
+      if (supports("request_factsheet"))
+        btns.push(`<button type="button" class="button button-small" data-vda-action="request_factsheet" data-robot-id="${esc(object.id)}" ${canAct ? "" : "disabled"}>刷新规格</button>`);
+      if (supports("init_position")) {
+        const canInit = canAct && !object.task && object.status !== "EXECUTING" && Boolean(object.location);
+        btns.push(`<button type="button" class="button button-small" data-vda-action="init_position" data-robot-id="${esc(object.id)}" ${canInit ? "" : "disabled"} title="仅车辆空闲停稳在已知点位时可用">原地重定位</button>`);
+      }
+      if (btns.length) actionHtml = `<div class="object-action-row">${btns.join("")}</div>`;
+    }
+    setIfChanged(actionsBox, "innerHTML", actionHtml);
+    actionsBox.hidden = !actionHtml;
+  }
   $("cancelOrder").hidden = selectedObject.kind !== "robots";
   const work = selectedObject.kind === "robots" ? object.stationWork : null;
   $("confirmStation").hidden = !work?.needsOperator;
@@ -652,7 +729,7 @@ function renderMap() {
           .map((id) => byId.get(id))
           .find(validXY);
         const labelSide = linkedPoint && s.x < linkedPoint.x ? -1 : 1;
-        return `<g ${attrs("stations", s.id)}>${links}<rect class="station-shape" x="${x - 6 * unit}" y="${y - 6 * unit}" width="${12 * unit}" height="${12 * unit}" rx="${2 * unit}"/>${label(s.label || s.id, x + labelSide * 10 * unit, y + 4 * unit, labelSide < 0 ? "end" : "start")}</g>`;
+        return `<g ${attrs("stations", s.id)}><title>${esc(s.label || s.id)}${s.locked === true ? " · 已封锁" : ""}</title>${links}<rect class="station-shape${s.locked === true ? " locked" : ""}" x="${x - 6 * unit}" y="${y - 6 * unit}" width="${12 * unit}" height="${12 * unit}" rx="${2 * unit}"/>${label(s.label || s.id, x + labelSide * 10 * unit, y + 4 * unit, labelSide < 0 ? "end" : "start")}</g>`;
       })
       .join(""),
   );
@@ -816,12 +893,42 @@ function renderHome(engineeringItems) {
     items = items.concat(engineeringItems.map((i) => ({ level: i.kind === "error" ? "alert" : "warn", engineering: true, text: i.text, route: i.route })));
   window.HomePanels?.render({ items, queue: OV.taskQueue(orders, context, { queue: orderQueue }), formatTime: (t) => OV.formatTime(t), canOperate: canOperate() });
   $("alertsCount").textContent = stateReceived ? items.filter((i) => !i.acknowledged).length : "—";
+  maybeChimeAlerts(items);
 }
+let alertSoundEnabled = false;
+const seenCriticalAlerts = new Set();
+function maybeChimeAlerts(items) {
+  const activeCrit = (items || []).filter((i) => i.level === "alert" && !i.acknowledged);
+  const fresh = activeCrit.some((i) => i.id && !seenCriticalAlerts.has(i.id));
+  for (const i of activeCrit) if (i.id) seenCriticalAlerts.add(i.id);
+  if (!alertSoundEnabled || !fresh) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = 880;
+    gain.gain.value = 0.08;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.18);
+  } catch (_) {}
+}
+$("alertSoundToggle")?.addEventListener("click", () => {
+  alertSoundEnabled = !alertSoundEnabled;
+  const btn = $("alertSoundToggle");
+  btn.setAttribute("aria-pressed", String(alertSoundEnabled));
+  btn.textContent = alertSoundEnabled ? "告警响铃" : "告警静音";
+});
 function renderPortal() {
   const historyRoute=PortalState.route(location.hash);
   taskHistoryView?.setVisible(historyRoute==='missions'&&!replayActive);
   eventHistoryView?.setVisible(historyRoute==='events'&&eventsTab==='history'&&!replayActive);
   fleetReplayView?.setVisible(historyRoute==='events'&&eventsTab==='blackbox'&&!replayActive);
+  fleetAnalyticsView?.setVisible(historyRoute==='events'&&eventsTab==='analytics'&&!replayActive);
   $("sidebarFleet").hidden=replayActive;
   $("sidebarModelTree").hidden=replayActive;
   $("portalContext").hidden=replayActive;
@@ -929,6 +1036,8 @@ const api = new FleetAPI(
       initializeServerHistory();
       taskHistoryView?.authorizationChanged();
       eventHistoryView?.authorizationChanged();
+      if (PortalState.route(location.hash) === "events" && eventsTab === "blackbox") fleetReplayView?.refresh();
+      if (PortalState.route(location.hash) === "events" && eventsTab === "analytics") fleetAnalyticsView?.refresh();
       initializeEnvironment();
       initializeFaults();
       if ($("simFaultPanel").open && liveWorkbenchVisible(PortalState.route(location.hash))) faultView?.refresh();
@@ -962,18 +1071,23 @@ function initializeServerHistory(){
 }
 initializeServerHistory();
 function setEventsTab(tab) {
-  eventsTab = tab === "blackbox" ? "blackbox" : "history";
+  eventsTab = tab === "blackbox" ? "blackbox" : tab === "analytics" ? "analytics" : "history";
   $("receiptWorkspace").dataset.eventsTab = eventsTab;
   for (const button of document.querySelectorAll("[data-events-tab]"))
     button.setAttribute("aria-selected", String(button.dataset.eventsTab === eventsTab));
   const onEvents = PortalState.route(location.hash) === "events" && !replayActive;
   $("serverEventsHistory").hidden = !onEvents || eventsTab !== "history";
   $("fleetBlackboxView").hidden = !onEvents || eventsTab !== "blackbox";
+  $("fleetAnalyticsView").hidden = !onEvents || eventsTab !== "analytics";
   eventHistoryView?.setVisible(onEvents && eventsTab === "history");
   if (eventsTab === "blackbox" && !fleetReplayView && window.FleetReplayUI) {
     fleetReplayView = window.FleetReplayUI.mount($("fleetBlackboxView"), api);
   }
+  if (eventsTab === "analytics" && !fleetAnalyticsView && window.FleetAnalyticsUI) {
+    fleetAnalyticsView = window.FleetAnalyticsUI.mount($("fleetAnalyticsView"), api);
+  }
   fleetReplayView?.setVisible(onEvents && eventsTab === "blackbox");
+  fleetAnalyticsView?.setVisible(onEvents && eventsTab === "analytics");
 }
 for (const button of document.querySelectorAll("[data-events-tab]"))
   button.addEventListener("click", () => setEventsTab(button.dataset.eventsTab));
@@ -1161,9 +1275,13 @@ async function loadModel(report = false) {
     }
   } catch (error) {
     modelFresh = false;
-    if (modelError !== error.message)
-      log("运行模型不可用. " + error.message, true);
-    modelError = error.message;
+    const rawMsg = String(error.message || "");
+    const cleanMsg = /openTCS unavailable/i.test(rawMsg)
+      ? "调度内核暂不可达（openTCS 未响应）"
+      : rawMsg;
+    if (modelError !== cleanMsg)
+      log("运行模型不可用. " + cleanMsg, true);
+    modelError = cleanMsg;
     if (report) notify("Unable to refresh the plant model.", true);
   } finally {
     loadingModel = false;
@@ -1213,9 +1331,11 @@ function setView(view, updateHash = true) {
   $("eventsWorkbenchTabs").hidden=route!=='events';
   $("serverEventsHistory").hidden=route!=='events'||eventsTab!=='history';
   $("fleetBlackboxView").hidden=route!=='events'||eventsTab!=='blackbox';
+  $("fleetAnalyticsView").hidden=route!=='events'||eventsTab!=='analytics';
   taskHistoryView?.setVisible(route==='missions'&&!replayActive);
   eventHistoryView?.setVisible(route==='events'&&eventsTab==='history'&&!replayActive);
   fleetReplayView?.setVisible(route==='events'&&eventsTab==='blackbox'&&!replayActive);
+  fleetAnalyticsView?.setVisible(route==='events'&&eventsTab==='analytics'&&!replayActive);
   sceneHistoryView?.setVisible(route==='maps'&&!replayActive&&$("sceneHistoryPanel").open);
   sceneLibraryView?.setVisible(route==='maps'&&!replayActive);
   syncObservationRoute(route);
@@ -1326,23 +1446,46 @@ $("mapSetupButton").addEventListener("click", () =>
 );
 for (const button of document.querySelectorAll("[data-close-dialog]"))
   button.addEventListener("click", () => button.closest("dialog").close());
+let accessLoginMode = "key";
+function setAccessLoginMode(mode) {
+  accessLoginMode = mode === "account" ? "account" : "key";
+  const keyTab = $("accessModeKey"), accTab = $("accessModeAccount");
+  const keyBox = $("accessKeyFields"), accBox = $("accessAccountFields");
+  if (keyTab) keyTab.setAttribute("aria-selected", String(accessLoginMode === "key"));
+  if (accTab) accTab.setAttribute("aria-selected", String(accessLoginMode === "account"));
+  if (keyBox) keyBox.hidden = accessLoginMode !== "key";
+  if (accBox) accBox.hidden = accessLoginMode !== "account";
+  if ($("controlKey")) $("controlKey").required = accessLoginMode === "key";
+  if ($("loginUsername")) $("loginUsername").required = accessLoginMode === "account";
+  if ($("loginPassword")) $("loginPassword").required = accessLoginMode === "account";
+}
+$("accessModeKey")?.addEventListener("click", () => setAccessLoginMode("key"));
+$("accessModeAccount")?.addEventListener("click", () => setAccessLoginMode("account"));
 $("accessDialog").addEventListener("close", () => {
   $("controlKey").value = "";
+  if ($("loginPassword")) $("loginPassword").value = "";
 });
 $("accessGuestObservation").querySelector("a").addEventListener("click", () => $("accessDialog").close());
 $("accessForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (api.authorized || api.portalSessionChanging) return;
   const enteredKey = $("controlKey").value.trim();
+  const enteredUser = $("loginUsername")?.value.trim() || "";
+  const enteredPass = $("loginPassword")?.value || "";
   $("controlKey").value = "";
+  if ($("loginPassword")) $("loginPassword").value = "";
   $("accessError").hidden = true;
   $("saveAccess").disabled = true;
   $("clearAccess").disabled = true;
   try {
-    await api.loginPortal(enteredKey);
+    if (accessLoginMode === "account") {
+      await api.loginCredentials(enteredUser, enteredPass);
+    } else {
+      await api.loginPortal(enteredKey);
+    }
     if (!api.authorized) return;
     $("accessDialog").close();
-    notify("操作员已登录。");
+    notify(api.portalUsername ? `已登录：${api.portalUsername}（${api.portalRole}）。` : "操作员已登录。");
   } catch (error) {
     $("accessError").textContent = accessError(error);
     $("accessError").hidden = false;
@@ -1378,14 +1521,32 @@ $("newOrderButton").addEventListener("click", () => {
 $("navigateForm").addEventListener("submit", (event) => {
   event.preventDefault();
   if ($("sendOrderButton").disabled) return;
-  action(() => submitOrder($("toPoint").value, { kind: $("taskKind").value, pickup: $("pickupPoint").value }));
+  const priority = $("taskPriority")?.value || "NORMAL";
+  const loadId = $("taskLoadId")?.value?.trim() || "";
+  action(() => submitOrder($("toPoint").value, {
+    kind: $("taskKind").value,
+    pickup: $("pickupPoint").value,
+    priority,
+    metadata: loadId ? { loadId } : undefined,
+  }));
 });
 $("taskKind").addEventListener("change", renderControls);
-// Confirm station work / acknowledge alerts from the home lists and the inspector.
+for (const btn of document.querySelectorAll("[data-fleet-filter]")) {
+  btn.addEventListener("click", () => {
+    fleetFilter = btn.dataset.fleetFilter || "all";
+    for (const b of document.querySelectorAll("[data-fleet-filter]"))
+      b.setAttribute("aria-pressed", String(b.dataset.fleetFilter === fleetFilter));
+    renderFleet();
+  });
+}
+// Confirm station work, acknowledge alerts, lock resources, and vehicle controls.
 document.addEventListener("click", (event) => {
   const confirm = event.target.closest?.("[data-confirm-robot]");
   const ack = event.target.closest?.("[data-ack-alert]");
   const unqueue = event.target.closest?.("[data-cancel-queue]");
+  const lockBtn = event.target.closest?.("[data-lock-kind]");
+  const modeBtn = event.target.closest?.("[data-vehicle-mode]");
+  const vdaBtn = event.target.closest?.("[data-vda-action]");
   if (unqueue && !unqueue.disabled) action(async () => {
     await api.cancel(unqueue.dataset.cancelQueue);
     notify("已撤销排队，这个任务不会再派出。");
@@ -1398,36 +1559,80 @@ document.addEventListener("click", (event) => {
     await api.acknowledgeAlert(ack.dataset.ackAlert);
     notify("已确认告警。问题解决后告警会自动消失。");
   });
+  else if (lockBtn && !lockBtn.disabled) action(async () => {
+    const nextLocked = lockBtn.dataset.lockNext === "true";
+    const id = lockBtn.dataset.resourceId;
+    if (lockBtn.dataset.lockKind === "path") await api.lockPath(id, nextLocked);
+    else await api.lockLocation(id, nextLocked);
+    notify(`${nextLocked ? "已封锁" : "已解封"} ${id}。`);
+    await loadModel();
+  });
+  else if (modeBtn && !modeBtn.disabled) action(async () => {
+    const id = modeBtn.dataset.robotId, mode = modeBtn.dataset.vehicleMode;
+    await api.setVehicleMode(id, mode);
+    const text = { ACTIVE: "已恢复在线接单", DRAIN: "已设为排空下线", MAINTENANCE: "已切入维保锁定" }[mode] || mode;
+    notify(`${id} ${text}。`);
+  });
+  else if (vdaBtn && !vdaBtn.disabled) action(async () => {
+    const id = vdaBtn.dataset.robotId, kind = vdaBtn.dataset.vdaAction;
+    if (kind === "stop_charging") {
+      await api.stopCharging(id);
+      notify(`已向 ${id} 下发停止充电指令。`);
+    } else if (kind === "request_factsheet") {
+      await api.requestFactsheet(id);
+      notify(`已向 ${id} 请求最新设备规格表。`);
+    } else if (kind === "init_position") {
+      const robot = robots.find((r) => r.id === id);
+      if (!robot?.location) throw new Error("车辆当前点位未知，无法重定位。");
+      const pt = (model?.points || []).find((p) => p.id === robot.location) || (model?.stations || []).find((s) => s.id === robot.location);
+      const x = Number.isFinite(robot.x) ? robot.x : pt?.x;
+      const y = Number.isFinite(robot.y) ? robot.y : pt?.y;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("车辆坐标未知，无法重定位。");
+      await api.initPosition({
+        robotId: id,
+        x,
+        y,
+        theta: Number.isFinite(robot.yaw) ? robot.yaw : 0,
+        mapId: (model?.name && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(model.name)) ? model.name : "map",
+        lastNodeId: robot.location,
+      });
+      notify(`已向 ${id} 发送点位 ${robot.location} 重定位指令。`);
+    }
+  });
 });
 // The one path that creates a navigation order, shared by the dispatch form and
 // the map's right-click command. Receipts and duplicate protection live in api.
-async function submitOrder(to, { kind = "move", pickup = "" } = {}) {
+async function submitOrder(to, { kind = "move", pickup = "", priority = "NORMAL", metadata = undefined } = {}) {
   const content = { to, robotId: selectedRobotId };
   if (api.hasUnresolvedCreate?.() || PortalState.unresolved(receiptSnapshot).length)
     throw new Error("上一次派车结果还未确认，请先在历史记录中查看。");
-  const destination = destinations().find(point => point.id === content.to);
+  const isGroup = (id) => typeof id === "string" && id.startsWith("group:") && stationGroups().some(([name]) => `group:${name}` === id);
+  const destination = isGroup(content.to) ? { id: content.to, destination: content.to } : destinations().find(point => point.id === content.to);
   if (!destination) throw new Error("目的工位已不可用，请重新选择。");
   const stations = supports("create_transport_order");
-  if (!stations || kind === "move") {
+  if ((!stations || kind === "move") && !isGroup(content.to)) {
     if (content.robotId && [destination.id, destination.destination].includes(currentRobot()?.location))
       throw new Error("车辆已在这个工位，请选择其他工位。");
   }
+  const extra = {};
+  if (priority && priority !== "NORMAL") extra.priority = priority;
+  if (metadata && Object.keys(metadata).length) extra.metadata = metadata;
   // A taken station does not refuse the dispatch: the gateway queues it and
   // sends it when the station is free (the task list shows the place in line).
   const queuedNote = (result) => result?.queued
     ? `目的工位现在被占用，已排队（第 ${result.position || "?"} 位），空出后自动派出。` : "";
   if (!stations) {
-    const result = await api.order({ ...content, whenBusy: "queue", requestId: api.id() });
+    const result = await api.order({ ...content, ...extra, whenBusy: "queue", requestId: api.id() });
     log(`Order ${result.id} ${result.queued ? "queued" : "accepted"}.`);
     notify(queuedNote(result) || "已派车。");
     return result;
   }
-  const station = (id) => destinations().find((p) => p.id === id)?.destination || id;
+  const station = (id) => isGroup(id) ? id : (destinations().find((p) => p.id === id)?.destination || id);
   const steps = kind === "pickdrop"
     ? [{ station: station(pickup), action: "pick" }, { station: station(to), action: "drop" }]
     : [{ station: station(to), action: kind === "wait" ? "wait" : kind === "charge" ? "charge" : "move" }];
   if (kind === "pickdrop" && (!pickup || pickup === to)) throw new Error("请选择不同的取货工位和送货工位。");
-  const result = await api.transport({ robotId: content.robotId || undefined, steps, whenBusy: "queue", requestId: api.id() });
+  const result = await api.transport({ robotId: content.robotId || undefined, steps, ...extra, whenBusy: "queue", requestId: api.id() });
   log(`Task ${result?.id || ""} ${result?.queued ? "queued" : "accepted"}.`);
   notify(queuedNote(result) || (kind === "pickdrop" ? "已派车取货。车辆到取货工位后请装货并点“取货完成”。" : "已派车。"));
   return result;

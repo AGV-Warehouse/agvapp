@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="portal-release" content="__PORTAL_RELEASE__" />
+    <script src="portal-update.js"></script><script src="portal-i18n-en.js"></script><script src="portal-i18n.js"></script>
+    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+    <meta name="theme-color" content="#172337" />
+    <title>AGV 车队 · 工位呼叫终端</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="call-body">
+    <header class="call-header">
+      <div class="call-brand">
+        <a href="./" class="call-home-link">← 运行总览</a>
+        <strong>工位呼叫终端</strong>
+      </div>
+      <div class="call-header-right">
+        <span id="callConnPill" class="connection-pill"><i></i><span>连接中</span></span>
+        <button id="callAuthBtn" type="button" class="button button-small">登录</button>
+      </div>
+    </header>
+
+    <main class="call-main">
+      <section class="call-card call-station-card">
+        <div class="call-station-row">
+          <label class="call-station-picker">
+            <span>当前工位</span>
+            <select id="callStationSelect" aria-label="选择当前工位"></select>
+          </label>
+          <span id="callOccupancyBadge" class="status-badge">状态未知</span>
+        </div>
+        <p id="callStationSub" class="call-sub">扫码固定工位：在网址后追加 <code>?station=工位ID</code></p>
+      </section>
+
+      <section class="call-card call-status-card" aria-live="polite">
+        <h2>到站与排队动态</h2>
+        <div id="callLiveStatus" class="call-live-status">正在读取车队状态…</div>
+      </section>
+
+      <section class="call-actions-grid" aria-label="工位呼叫操作">
+        <button id="callPickupBtn" type="button" class="call-big-btn call-btn-primary" disabled>
+          <strong>呼叫空车取料</strong>
+          <span>派发空闲车辆来本工位取货</span>
+        </button>
+        <button id="callDropBtn" type="button" class="call-big-btn call-btn-info" disabled>
+          <strong>呼叫送料至此</strong>
+          <span>派发车辆前往本工位卸货</span>
+        </button>
+        <button id="callConfirmBtn" type="button" class="call-big-btn call-btn-confirm" disabled>
+          <strong>确认装卸完成</strong>
+          <span id="callConfirmHint">当前暂无车辆等待确认</span>
+        </button>
+      </section>
+
+      <section class="call-card call-occupancy-card">
+        <div class="call-occ-row">
+          <div>
+            <h3>料框在位状态</h3>
+            <p class="call-sub">人工或 PDA 同步当前工位料框状态给调度与 MES。</p>
+          </div>
+          <div class="call-occ-btns">
+            <button id="callOccLoaded" type="button" class="button button-small" disabled>料框已到位</button>
+            <button id="callOccEmpty" type="button" class="button button-small" disabled>工位空置</button>
+          </div>
+        </div>
+      </section>
+
+      <p id="callFeedback" class="call-feedback" role="status" hidden></p>
+    </main>
+
+    <dialog id="callAuthDialog" class="app-dialog">
+      <form id="callAuthForm">
+        <div class="dialog-heading">
+          <h2>终端登录</h2>
+          <button type="button" class="button button-small button-quiet" id="callAuthClose">关闭</button>
+        </div>
+        <div class="access-mode-tabs" role="tablist">
+          <button type="button" role="tab" id="callModeKey" aria-selected="true">访问密钥</button>
+          <button type="button" role="tab" id="callModeAccount" aria-selected="false">账号密码</button>
+        </div>
+        <div id="callKeyBox">
+          <label>操作员密钥<input id="callKeyInput" type="password" autocomplete="off" placeholder="请输入操作员密钥" required /></label>
+        </div>
+        <div id="callAccountBox" hidden>
+          <label>账号<input id="callUserInput" type="text" autocomplete="username" placeholder="请输入用户名" /></label>
+          <label>密码<input id="callPassInput" type="password" autocomplete="current-password" placeholder="请输入密码" /></label>
+        </div>
+        <p id="callAuthError" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" id="callLogoutBtn" class="button" hidden>退出登录</button>
+          <button type="submit" id="callLoginSubmit" class="button button-primary">登录</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="fleet-api.js"></script>
+    <script src="src/pages/call/call-ui.js"></script>
+  </body>
+</html>

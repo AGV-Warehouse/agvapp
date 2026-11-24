@@ -1,5 +1,6 @@
 [
   "app.js",
+  "call.html",
   "command-receipts.js",
   "editor.css",
   "editor.html",
@@ -20,6 +21,8 @@
   "scenario-ui.js",
   "scene-builder.html",
   "simulation-run-ui.js",
+  "src/pages/call/call-ui.js",
+  "src/pages/events/analytics-ui.js",
   "src/pages/events/fleet-replay-ui.js",
   "src/pages/maps/scene-builder/canvas.js",
   "src/pages/maps/scene-builder/clearance-ui.js",

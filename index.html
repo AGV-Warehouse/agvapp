@@ -88,7 +88,7 @@
         <div id="connectionPill" class="connection-pill" role="status">
           <i></i><span>Connecting</span>
         </div>
-        <button id="engineeringToggle" class="button button-quiet engineering-toggle" type="button" aria-pressed="false" title="显示地图发布、仿真和诊断工具">工程模式</button><span id="portalUpdateSlot" class="portal-update-slot"></span><span class="header-divider"></span
+        <button id="alertSoundToggle" class="button button-quiet button-small" type="button" aria-pressed="false" title="严重告警提示音开关">告警静音</button><button id="engineeringToggle" class="button button-quiet engineering-toggle" type="button" aria-pressed="false" title="显示地图发布、仿真和诊断工具">工程模式</button><span id="portalUpdateSlot" class="portal-update-slot"></span><span class="header-divider"></span
         ><button id="accessButton" class="button button-quiet">
           <svg class="icon"><use href="#i-lock" /></svg
           ><span id="accessLabel">登录</span>
@@ -438,6 +438,7 @@
                 ><span class="traffic-key"><i class="legend-held"></i>已占用</span
                 ><span class="traffic-key"><i class="legend-claimed"></i>已申请、待放行</span
                 ><span class="traffic-key"><i class="legend-wait"></i>等待原因</span>
+                <span><i class="legend-locked"></i>已封锁</span>
               </div>
               <span id="mapCoordinates">Coordinates in metres</span>
             </div>
@@ -461,16 +462,21 @@
             aria-label="Vehicle overview"
             hidden
           >
-            <div class="panel-heading">
+            <div class="panel-heading fleet-panel-heading">
               <h2>车辆</h2>
-              
+              <div id="fleetFilterBar" class="fleet-filter-bar" role="group" aria-label="筛选车辆状态">
+                <button type="button" class="button button-small button-quiet" data-fleet-filter="all" aria-pressed="true">全部</button>
+                <button type="button" class="button button-small button-quiet" data-fleet-filter="online" aria-pressed="false">在线</button>
+                <button type="button" class="button button-small button-quiet" data-fleet-filter="busy" aria-pressed="false">执行中</button>
+                <button type="button" class="button button-small button-quiet" data-fleet-filter="attention" aria-pressed="false">异常/维保</button>
+              </div>
             </div>
             <div class="table-scroll">
               <table>
                 <thead>
                   <tr>
                     <th>车辆</th>
-                    <th>当前状态</th><th>位置</th><th>电量</th><th>当前任务</th>
+                    <th>当前状态</th><th>调度模式</th><th>位置</th><th>电量</th><th>当前任务</th>
                   </tr>
                 </thead>
                 <tbody id="vehicleTable"></tbody>
@@ -527,6 +533,7 @@
                 </div>
                 <dl id="objectProperties" class="property-list"></dl>
                 <button id="confirmStation" class="button button-primary" type="button" hidden>确认</button>
+                <div id="objectControlActions" class="object-control-actions" hidden></div>
                 <button
                   id="cancelOrder"
                   class="button button-withdraw"
@@ -554,6 +561,15 @@
                 </div>
                 <label id="pickupRow" hidden>取货工位<select id="pickupPoint" aria-label="取货工位"></select></label>
                 <label><span id="toPointLabel">目的工位</span><select id="toPoint" aria-label="目的工位"></select></label>
+                <div class="dispatch-extra-grid">
+                  <label id="priorityRow">优先级<select id="taskPriority" aria-label="任务优先级">
+                    <option value="NORMAL" selected>普通</option>
+                    <option value="HIGH">高</option>
+                    <option value="URGENT">紧急</option>
+                    <option value="LOW">低</option>
+                  </select></label>
+                  <label id="loadIdRow">载具/批次<input id="taskLoadId" type="text" maxlength="64" placeholder="可选，如 BIN-01" aria-label="载具或批次号" /></label>
+                </div>
                 <div id="dispatchHint" class="dispatch-hint">
                   Select an available vehicle to create an order.
                 </div>
@@ -577,10 +593,12 @@
             <div id="eventsWorkbenchTabs" class="eng-workbench-tabs" role="tablist" aria-label="历史记录分区" hidden>
               <button type="button" role="tab" data-events-tab="history" aria-selected="true">事件与操作记录</button>
               <button type="button" role="tab" data-events-tab="blackbox" aria-selected="false">全时段黑匣子回放</button>
+              <button type="button" role="tab" data-events-tab="analytics" aria-selected="false">效率与 OEE 看板</button>
             </div>
             <div id="serverTasksHistory"></div>
             <div id="serverEventsHistory" hidden></div>
             <div id="fleetBlackboxView" hidden></div>
+            <div id="fleetAnalyticsView" hidden></div>
             <details class="local-receipt-tools eng-only"><summary>本浏览器未决请求与原始回执</summary><p class="fine-print">保留本页曾提交的原始请求与待核对结果。全站查询见上方记录；这里不会重发命令。</p><div id="receiptView"></div></details>
           </section>
           <details class="kernel-records-disclosure eng-only"><summary>当前内核订单与页面连接日志</summary>
@@ -667,16 +685,26 @@
         </div>
         <p id="accessStatus"></p>
         <p id="accessGuestObservation" hidden><a href="#/operations">到运行总览查看实时位置和已开启的直播</a></p>
-        <div id="accessCredentials"><label
-          >操作员密钥<input
-            id="controlKey"
-            type="password"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="请输入操作员密钥"
-            required
-        /></label>
-        <p class="fine-print">正式工作台登录可在此浏览器的工作台标签页和编辑器间共享。</p></div>
+        <div id="accessCredentials">
+          <div class="access-mode-tabs" role="tablist" aria-label="登录方式">
+            <button type="button" role="tab" id="accessModeKey" aria-selected="true">访问密钥</button>
+            <button type="button" role="tab" id="accessModeAccount" aria-selected="false">账号密码</button>
+          </div>
+          <div id="accessKeyFields"><label
+            >操作员密钥<input
+              id="controlKey"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="请输入操作员密钥"
+              required
+          /></label></div>
+          <div id="accessAccountFields" hidden>
+            <label>账号<input id="loginUsername" type="text" autocomplete="username" placeholder="请输入用户名" /></label>
+            <label>密码<input id="loginPassword" type="password" autocomplete="current-password" placeholder="请输入密码" /></label>
+          </div>
+          <p class="fine-print">正式工作台登录可在此浏览器的工作台标签页和编辑器间共享。</p>
+        </div>
         <p id="accessError" class="form-error" role="alert" hidden></p>
         <div class="dialog-actions">
           <button id="clearAccess" class="button" type="button" hidden>
@@ -763,6 +791,7 @@
     <script src="scenario-ui.js"></script>
     <script src="replay-ui.js"></script>
     <script src="src/pages/events/fleet-replay-ui.js"></script>
+    <script src="src/pages/events/analytics-ui.js"></script>
     <script src="src/pages/simulation/environment-ui.js"></script>
     <script src="src/pages/simulation/fault-ui.js"></script>
     <script src="src/pages/simulation/overview-video.js"></script>

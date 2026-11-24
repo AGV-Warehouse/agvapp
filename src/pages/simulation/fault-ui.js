@@ -104,7 +104,12 @@
   }
 
   function view(state, options) {
-    if (!state) return `<p>${escapeHTML(options.error || '正在读取故障状态…')}</p>`;
+    if (!state) {
+      if (options.authorized === false) {
+        return '<p class="fault-warning">请先登录操作员会话，再查看或注入仿真故障。</p>';
+      }
+      return `<p>${escapeHTML(options.error || '正在读取故障状态…')}</p>`;
+    }
     const cards = state.robots.map((robot) => robotCard(robot, options.canWrite)).join('');
     const workerNote = state.workerError
       ? '<p class="fault-warning">仿真当前未返回车辆状态；显示的是已提交请求，车辆是否执行未知。</p>'
@@ -143,7 +148,7 @@
       if (destroyed) return;
       container.hidden = unsupported;
       options.onSupportChange?.(!unsupported);
-      const markup = view(state, { error, canWrite: canWrite() });
+      const markup = view(state, { error, canWrite: canWrite(), authorized: !!api.authorized });
       if (markup === lastMarkup) return;
       // Never wipe a battery value the operator is typing because a poll arrived.
       const active = root.document?.activeElement;
@@ -153,7 +158,13 @@
     }
 
     async function refresh({ fromPoll = false } = {}) {
-      if (destroyed || !api.authorized) return;
+      if (destroyed) return;
+      if (!api.authorized) {
+        state = null;
+        error = '';
+        render({ fromPoll });
+        return;
+      }
       try {
         state = await api.request('sim/faults');
         unsupported = false;

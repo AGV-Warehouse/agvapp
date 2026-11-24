@@ -26,15 +26,32 @@
     }).join("");
   }
 
-  function taskMarkup(row, formatTime, { canOperate = false } = {}) {
+  function taskMarkup(row, formatTime, { canOperate = false, openIds = null } = {}) {
     const time = row.active ? formatTime(row.created) : formatTime(row.finished || row.created);
+    const isOpen = openIds?.has(row.id) ? " open" : "";
+    const meta = [
+      `编号：${row.id}`,
+      `状态：${row.state || "—"}`,
+      row.created ? `创建：${formatTime(row.created)}` : "",
+      row.finished ? `结束：${formatTime(row.finished)}` : "",
+      row.detail ? `说明：${row.detail}` : "",
+    ].filter(Boolean);
     return `<li class="task-row tone-${esc(row.tone)}" title="${esc(row.id)}">` +
       `<span class="task-vehicle">${esc(row.vehicle)}</span>` +
       `<span class="task-main"><strong>${esc(row.to)}</strong><small>${esc(row.detail)}</small></span>` +
       (row.confirm ? confirmButton(row.confirm, canOperate)
         : row.cancel ? `<button type="button" class="button button-quiet button-small" data-cancel-queue="${esc(row.cancel.orderId)}"${canOperate ? "" : disabledAttr("登录后可操作")}>撤销排队</button>`
         : `<time>${esc(time)}</time>`) +
-      `<details class="task-raw eng-only"><summary>详情</summary><code>${esc(row.id)}</code></details></li>`;
+      `<details class="task-raw eng-only"${isOpen}><summary>详情</summary><div class="task-raw-body">${meta.map((line) => `<span>${esc(line)}</span>`).join("")}</div></details></li>`;
+  }
+
+  function openRawIds(container) {
+    const set = new Set();
+    container?.querySelectorAll?.("details.task-raw[open]")?.forEach((el) => {
+      const id = el.closest?.("li")?.getAttribute?.("title");
+      if (id) set.add(id);
+    });
+    return set;
   }
 
   function render({ document = root.document, items = [], queue = { active: [], recent: [] }, formatTime, canOperate = false }) {
@@ -49,11 +66,13 @@
     $("attentionPanel").dataset.level = level;
     const nav = $("alertNavCount");
     if (nav) { nav.textContent = String(open.length); nav.hidden = !open.length; nav.dataset.level = level; }
+    const openActive = openRawIds($("taskQueue"));
+    const openRecent = openRawIds($("taskRecent"));
     $("taskQueue").innerHTML = queue.active.length
-      ? queue.active.map((row) => taskMarkup(row, formatTime, { canOperate })).join("")
+      ? queue.active.map((row) => taskMarkup(row, formatTime, { canOperate, openIds: openActive })).join("")
       : '<li class="task-empty">没有进行中的任务</li>';
     $("taskRecentTitle").hidden = !queue.recent.length;
-    $("taskRecent").innerHTML = queue.recent.map((row) => taskMarkup(row, formatTime)).join("");
+    $("taskRecent").innerHTML = queue.recent.map((row) => taskMarkup(row, formatTime, { openIds: openRecent })).join("");
   }
 
   const api = { render, attentionMarkup, taskMarkup };
