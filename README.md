@@ -13,6 +13,7 @@
 - `/api/v1/model` 提供真实 openTCS 路网（米）；空内核显示空模型，不渲染示意仓库。
 - 地图支持平移/缩放/图层开关、点/路径/站点/车辆选择。显示路网不会自动授权路线。
 - [接口合同](docs/ros-bridge-contract.md)。
+- [Windows PC (WSL2) fleet stack setup for a live robot test](docs/WINDOWS_WSL_FLEET_SETUP.md)
 
 发布时可以由同源入口部署静态 APP 与 Server，也可以把本仓库声明的静态文件打包进 Host：在独立 `Fleetserver` 仓库运行 `python tools/package_web.py ../agvapp`。这不合并源码或 Git 仓库。APP 不能通过直接打开本地 index.html 使用。
 
