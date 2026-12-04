@@ -577,22 +577,8 @@ function renderInspector() {
     $("confirmStation").disabled = busy || !canOperate();
   }
   const isRobot = selectedObject.kind === "robots";
-  $("setPoseBox").hidden = !isRobot;
   $("manualMode").hidden = !isRobot;
   $("manualMode").disabled = busy || !canOperate();
-  if (isRobot) {
-    // initPosition needs a model point: it becomes the robot's lastNodeId in openTCS.
-    const points = (model?.points || []).filter(validXY).map((p) => p.id).sort();
-    const select = $("setPosePoint"), keep = select.value || object.location;
-    if (select.dataset.options !== points.join("\n")) {
-      select.replaceChildren(...points.map((id) => new Option(id, id)));
-      select.dataset.options = points.join("\n");
-    }
-    if (points.includes(keep)) select.value = keep;
-    $("setPoseButton").dataset.robot = object.id;
-    $("setPoseButton").disabled = busy || !canOperate() || !points.length || Boolean(object.task);
-    $("setPoseButton").title = object.task ? "车辆正在执行任务，撤销任务并停稳后再设置位置" : !points.length ? "模型里还没有点位，请先在地图编辑器发布模型" : "";
-  }
 }
 function applyCamera() {
   const viewBox = `${camera.x} ${camera.y} ${camera.w} ${camera.h}`;
@@ -1621,19 +1607,6 @@ document.addEventListener("click", (event) => {
       });
       notify(`已向 ${id} 发送点位 ${robot.location} 重定位指令。`);
     }
-  });
-});
-// Set pose: tell a stopped robot which model point it stands on (VDA5050 initPosition).
-$("setPoseButton").addEventListener("click", () => {
-  const robotId = $("setPoseButton").dataset.robot, point = $("setPosePoint").value;
-  const degrees = Number($("setPoseHeading").value);
-  if (!point || $("setPoseHeading").value === "" || !Number.isFinite(degrees) || Math.abs(degrees) > 180) {
-    notify("朝向请输入 -180 到 180 之间的角度。", true);
-    return;
-  }
-  action(async () => {
-    await api.setPose(robotId, point, Math.round((degrees * Math.PI) / 180 * 1e4) / 1e4);
-    notify(`已发送：${robotId} 在 ${point}，朝向 ${degrees}°。车辆用激光核对后才会更新位置。`);
   });
 });
 // Manual mode: the rosbridge jog/pose/E-Stop page, outside fleet dispatch.

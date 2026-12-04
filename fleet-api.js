@@ -60,8 +60,6 @@
         identifier(command.robotId) && Number.isFinite(command.x) && Number.isFinite(command.y) && Number.isFinite(command.theta) &&
         identifier(command.mapId) && identifier(command.lastNodeId);
     }
-    if(command.type==="set_pose") return Object.keys(command).length===4 && identifier(command.robotId) && identifier(command.point) &&
-      Number.isFinite(command.theta) && Math.abs(command.theta)<=3.1416;
     if(command.type==="acknowledge_alert") return Object.keys(command).length===2 && typeof command.alertId==="string" && /^[A-Z_]{3,32}:[A-Za-z0-9_.:-]{1,160}$/.test(command.alertId);
     if(command.type==="cancel_order") return Object.keys(command).length===2 && typeof command.orderId==="string" && /^(?:fleet|queue)-[a-f0-9]{32}$/.test(command.orderId);
     const fields=command.type==="pause" || command.type==="resume"?["type","robotId"]:command.type==="finish_stopped_run"?["type","runId","orderId","robotId","releaseId","sourceId"]:[];
@@ -490,7 +488,6 @@
     }
     confirmStation(robotId) { return this.command({ type: "confirm_station_action", robotId }); }
     /** Localize a stationary robot on a model point; theta in radians. */
-    setPose(robotId, point, theta) { return this.command({ type: "set_pose", robotId, point, theta }); }
     /** Operator-only grant for the manual jog page; the gateway sets a /manual cookie. */
     async manualAccess() {
       this.requireAuthorization();
