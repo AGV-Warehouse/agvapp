@@ -96,7 +96,7 @@
   const guards = new Map(), reviewActions = new Map();
   const bootstrapping = !root.navigator.serviceWorker.controller;
   let updateOffered = false;
-  let ready = root.location.pathname === '/example.html', registration = null, panel = null, firstLoad = null, checking = false, lastCheck = 0;
+  let ready = root.location.pathname === '/example.html', registration = null, panel = null, firstLoad = null, firstLoadReady = false, checking = false, lastCheck = 0;
   if (bootstrapping) for (const type of ['click', 'pointerdown', 'keydown', 'beforeinput', 'submit']) {
     document.addEventListener(type, event => {
       if (firstLoad?.contains(event.target) || document.getElementById?.('portalAssetError')?.contains(event.target)) return;
@@ -186,7 +186,7 @@
     if (inHeader ? state.needsReview || (state.available && !updateOffered) : state.available || state.message) panel.open = true;
     if (state.available) updateOffered = true;
     if (firstLoad) {
-      firstLoad.querySelector('p').textContent = state.message || '首次打开需要下载网页，请稍候…';
+      firstLoad.querySelector('p').textContent = state.message || (firstLoadReady ? '加载完成。' : '首次打开需要下载网页，请稍候…');
     }
   }
   function observeInstalling(worker) {
@@ -238,7 +238,11 @@
       firstLoad.innerHTML = '<h2>正在加载 AGV 车队</h2><p>首次打开需要下载网页，请稍候…</p><button type="button" class="button button-primary" disabled>进入</button><button type="button" class="button" data-bootstrap-check>重试</button>';
       firstLoad.addEventListener('cancel', event => event.preventDefault());
       firstLoad.querySelector('button').onclick = enterFirstLoad;
-      firstLoad.querySelector('[data-bootstrap-check]').onclick = async () => { await check(true); await checkFirstLoad(); };
+      firstLoad.querySelector('[data-bootstrap-check]').onclick = async () => {
+        // Registration itself failed (e.g. untrusted certificate): only a reload retries it. Input is blocked, so nothing is lost.
+        if (!registration) { root.location.reload(); return; }
+        await check(true); await checkFirstLoad();
+      };
       document.body.append(firstLoad); firstLoad.showModal();
     }
     panel.querySelector('[data-update-check]').onclick = () => check(true);
@@ -281,8 +285,10 @@
     }
     try {
       const status = await exchange(worker, {type: 'PORTAL_STATUS'});
-      firstLoad.querySelector('button').disabled = !(status.ok && status.protocol === 1 && validRelease(status.release));
-      if (status.ok) firstLoad.querySelector('p').textContent = '加载完成。';
+      const verified = status.ok && status.protocol === 1 && validRelease(status.release);
+      firstLoad.querySelector('button').disabled = !verified;
+      // A verified generation supersedes any earlier failed attempt's message.
+      if (verified) { firstLoadReady = true; controller.state.message = ''; render(); }
     } catch (_) { showFailure(); }
   }
   async function enterFirstLoad() {

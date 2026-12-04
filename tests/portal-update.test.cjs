@@ -127,6 +127,8 @@ test('first uncontrolled load blocks business interaction until explicit entry i
  await h.listeners.DOMContentLoaded[0]();
  const dialog=h.created.find(e=>e.className==='portal-first-load');
  assert.equal(dialog.open,true);assert.equal(dialog.querySelector('button').disabled,false);
+ // Later renders must not put "please wait" back once the release is verified.
+ assert.equal(dialog.querySelector('p').textContent,'加载完成。');
  assert.deepEqual(h.navigations,[]);assert(h.requests.every(type=>type==='PORTAL_STATUS'));
  await dialog.querySelector('button').onclick();
  assert.equal(h.navigations.length,1);
@@ -134,6 +136,16 @@ test('first uncontrolled load blocks business interaction until explicit entry i
  // document (a same-URL replace with a #route would only change the hash).
  assert.ok(h.navigations[0].startsWith('reload:'));
  const next=new URL(h.navigations[0].slice(7));assert.equal(next.searchParams.get('sceneId'),'42');assert.equal(next.hash,'#/maps');assert.equal(next.searchParams.get('portalRelease'),A);
+});
+test('retry after a failed service worker registration reloads instead of doing nothing',async()=>{
+ const h=lifecycleBrowser();
+ // e.g. Chrome refuses registration while the certificate is not yet trusted.
+ h.context.navigator.serviceWorker.register=async()=>{throw Error('SSL certificate error');};
+ await h.listeners.DOMContentLoaded[0]();
+ const dialog=h.created.find(e=>e.className==='portal-first-load');
+ assert.match(dialog.querySelector('p').textContent,/未能完整下载/);
+ await dialog.querySelector('[data-bootstrap-check]').onclick();
+ assert.equal(h.navigations.length,1);assert.ok(h.navigations[0].startsWith('reload:'));
 });
 test('late SRI error recovery dialog remains usable above bootstrap dialog',async()=>{
  const h=lifecycleBrowser();await h.listeners.DOMContentLoaded[0]();

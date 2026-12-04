@@ -34,6 +34,30 @@ test('UI uses versioned management envelope and credentials only in header',asyn
   assert.deepEqual(message.command,{type:'create_order',robotId:'R1',destination:'A'});
   assert.equal(observed.options.cache,'no-store');
 });
+test('set pose sends a validated set_pose command and refuses bad headings locally',async()=>{
+  const sent=[];
+  const scope=context(async(url,options)=>{sent.push(JSON.parse(options.body).command);return {ok:true,json:async()=>({status:'ACCEPTED',result:{}})};});
+  const api=new scope.FleetAPI(()=>{},()=>{});api.key='k';api.configureDeployment({});api.authorized=true;
+  await api.setPose('R1','P-A',1.5);
+  assert.deepEqual(sent,[{type:'set_pose',robotId:'R1',point:'P-A',theta:1.5}]);
+  for (const theta of [4,NaN]) await assert.rejects(()=>api.setPose('R1','P-A',theta),/Invalid command/);
+  await assert.rejects(()=>api.setPose('R1','bad point!',0),/Invalid command/);
+  assert.equal(sent.length,1);
+});
+test('manual access posts same-origin with credentials so the grant cookie is kept',async()=>{
+  let seen;
+  const scope=context(async(url,options)=>{seen={url,options};return {ok:true,json:async()=>({url:'/manual/',rosbridge:'/manual/ros',expiresInSeconds:1800})};});
+  const api=new scope.FleetAPI(()=>{},()=>{});
+  await assert.rejects(()=>api.manualAccess(),/登录/); // logged out: nothing sent
+  assert.equal(seen,undefined);
+  api.key='k';api.configureDeployment({});api.authorized=true;
+  assert.equal((await api.manualAccess()).url,'/manual/');
+  assert.equal(seen.url,'https://fleet.test/api/v1/portal/manual-access');
+  assert.equal(seen.options.method,'POST');assert.equal(seen.options.credentials,'same-origin');
+  assert.equal(seen.options.headers['X-Fleet-Key'],'k');
+  scope.fetch=async()=>({ok:false,status:403,json:async()=>({error:{message:'Manual driving requires an operator'}})});
+  await assert.rejects(()=>api.manualAccess(),/requires an operator/);
+});
 test('unknown outcomes reuse the exact envelope including expiry',async()=>{
   const sent=[];
   const scope=context(async(url,options)=>{sent.push(options.body);return {ok:true,json:async()=>({status:'UNKNOWN'})};});

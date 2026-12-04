@@ -20,6 +20,8 @@
     if(!object(command)) return false;
     if(command.type==="create_transport_order") return validTransport(command);
     if(command.type==="confirm_station_action") return Object.keys(command).length===2 && identifier(command.robotId);
+    if(command.type==="set_pose") return Object.keys(command).length===4 && identifier(command.robotId) && identifier(command.point) &&
+      Number.isFinite(command.theta) && Math.abs(command.theta)<=3.1416;
     if(command.type==="acknowledge_alert") return Object.keys(command).length===2 && typeof command.alertId==="string" && /^[A-Z_]{3,32}:[A-Za-z0-9_.:-]{1,160}$/.test(command.alertId);
     const fields=command.type==="create_order"?["type","robotId","destination"]:command.type==="pause" || command.type==="resume"?["type","robotId"]:command.type==="cancel_order"?["type","orderId"]:command.type==="finish_stopped_run"?["type","runId","orderId","robotId","releaseId","sourceId"]:[];
     return fields.length && Object.keys(command).length===fields.length && fields.every(k=>k==="type" || (k==="orderId" ? /^fleet-[a-f0-9]{32}$/.test(command[k]) : k==="releaseId" ? /^[a-f0-9]{32}$/.test(command[k]) : identifier(command[k])));
@@ -405,6 +407,22 @@
       return this.command(command, value.requestId);
     }
     confirmStation(robotId) { return this.command({ type: "confirm_station_action", robotId }); }
+    /** Localize a stationary robot on a model point; theta in radians. */
+    setPose(robotId, point, theta) { return this.command({ type: "set_pose", robotId, point, theta }); }
+    /** Operator-only grant for the manual jog page; the gateway sets a /manual cookie. */
+    async manualAccess() {
+      this.requireAuthorization();
+      const url=new URL("portal/manual-access",this.apiBase).href, key=this.key;
+      let response;
+      // Same-origin credentials even with an in-memory key: the grant arrives as a cookie.
+      try { response=await fetch(url,{method:"POST",credentials:"same-origin",mode:"same-origin",cache:"no-store",redirect:"error",
+        headers:key?{"X-Fleet-Key":key}:{}}); }
+      catch(_) { throw this.failure("无法联系网关，请稍后重试","MANUAL_ACCESS_UNAVAILABLE"); }
+      const value=await response.json().catch(()=>null);
+      if(!response.ok || value?.url!=="/manual/" || value?.rosbridge!=="/manual/ros")
+        throw this.failure(value?.error?.message || "无法开启手动模式","MANUAL_ACCESS_DENIED",response.status);
+      return value;
+    }
     acknowledgeAlert(alertId) { return this.command({ type: "acknowledge_alert", alertId }); }
     model() {
       return this.request("model");

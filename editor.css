@@ -262,13 +262,17 @@
 }
 .editor-canvas {
   position: relative;
-  min-height: 520px;
+  min-height: max(520px, calc(100dvh - var(--editor-canvas-offset, 340px)));
   flex: 1;
   background-color: #fafbfd;
   background-image: radial-gradient(#d3ddea 0.7px, transparent 0.7px);
   background-size: 20px 20px;
   isolation: isolate;
   overflow: hidden;
+}
+/* Occupancy cells stay crisp when the map is enlarged. */
+#rasterImage {
+  image-rendering: pixelated;
 }
 .editor-canvas svg {
   position: absolute;
@@ -670,7 +674,7 @@
     display: none;
   }
   .editor-canvas {
-    min-height: 480px;
+    min-height: max(480px, calc(100dvh - var(--editor-canvas-offset, 340px)));
   }
   .edit-toolbar {
     gap: 5px;
@@ -710,7 +714,7 @@
     max-width: none;
   }
   .editor-canvas {
-    min-height: 490px;
+    min-height: max(490px, calc(100dvh - var(--editor-canvas-offset, 340px)));
   }
   .editor-main {
     padding: 24px;
@@ -793,7 +797,7 @@
     height: 29px;
   }
   .editor-canvas {
-    min-height: 440px;
+    min-height: max(440px, calc(100dvh - var(--editor-canvas-offset, 340px)));
   }
   .canvas-welcome {
     padding: 28px 32px;

@@ -193,6 +193,7 @@ function trafficContext() { return { model, placeName }; }
 // The gateway supports station tasks and alerts when it lists their commands.
 function supports(command) { return (connectionCapabilities || api.capabilities)?.commands?.includes(command) === true; }
 function canOperate() { return Boolean(api.authorized && receiptSnapshot.canWrite); }
+let mapPickOperator = null; // last operator state the background map picker was built for
 function badge(robot) {
   const status = OV.vehicleStatus(robot, operatorContext());
   return `<span class="status-badge ${status.tone}">${esc(status.label)}</span>`;
@@ -299,6 +300,10 @@ function destinations() {
   return (layout?.points || []).filter((p) => available.has(p.destination));
 }
 function renderControls() {
+  if (canOperate() !== mapPickOperator) {
+    mapPickOperator = canOperate();
+    refreshMapPicker();
+  }
   const unresolved = PortalState.unresolved(receiptSnapshot);
   const pendingCommand = unresolved[0]?.envelope?.command;
   const dispatchRobotId = pendingCommand?.robotId || selectedRobotId;
@@ -487,6 +492,23 @@ function renderInspector() {
     $("confirmStation").textContent = ({ pick: "取货完成", drop: "送货完成", wait: "可以继续" })[work.kind] || "确认";
     $("confirmStation").dataset.confirmRobot = object.id;
     $("confirmStation").disabled = busy || !canOperate();
+  }
+  const isRobot = selectedObject.kind === "robots";
+  $("setPoseBox").hidden = !isRobot;
+  $("manualMode").hidden = !isRobot;
+  $("manualMode").disabled = busy || !canOperate();
+  if (isRobot) {
+    // initPosition needs a model point: it becomes the robot's lastNodeId in openTCS.
+    const points = (model?.points || []).filter(validXY).map((p) => p.id).sort();
+    const select = $("setPosePoint"), keep = select.value || object.location;
+    if (select.dataset.options !== points.join("\n")) {
+      select.replaceChildren(...points.map((id) => new Option(id, id)));
+      select.dataset.options = points.join("\n");
+    }
+    if (points.includes(keep)) select.value = keep;
+    $("setPoseButton").dataset.robot = object.id;
+    $("setPoseButton").disabled = busy || !canOperate() || !points.length || Boolean(object.task);
+    $("setPoseButton").title = object.task ? "车辆正在执行任务，撤销任务并停稳后再设置位置" : !points.length ? "模型里还没有点位，请先在地图编辑器发布模型" : "";
   }
 }
 function applyCamera() {
@@ -1319,6 +1341,35 @@ document.addEventListener("click", (event) => {
     notify("已确认告警。问题解决后告警会自动消失。");
   });
 });
+// Set pose: tell a stopped robot which model point it stands on (VDA5050 initPosition).
+$("setPoseButton").addEventListener("click", () => {
+  const robotId = $("setPoseButton").dataset.robot, point = $("setPosePoint").value;
+  const degrees = Number($("setPoseHeading").value);
+  if (!point || $("setPoseHeading").value === "" || !Number.isFinite(degrees) || Math.abs(degrees) > 180) {
+    notify("朝向请输入 -180 到 180 之间的角度。", true);
+    return;
+  }
+  action(async () => {
+    await api.setPose(robotId, point, Math.round((degrees * Math.PI) / 180 * 1e4) / 1e4);
+    notify(`已发送：${robotId} 在 ${point}，朝向 ${degrees}°。车辆用激光核对后才会更新位置。`);
+  });
+});
+// Manual mode: the rosbridge jog/pose/E-Stop page, outside fleet dispatch.
+$("manualMode").addEventListener("click", () => {
+  if (!window.confirm("手动模式直接驱动车辆，不经过车队调度和交通管制。开始前：在车上停止车队程序并启动普通导航；确认有人看护车辆、急停可用。继续打开手动模式？")) return;
+  const tab = window.open("", "_blank"); // opened now, inside the click, so it is not blocked as a popup
+  action(async () => {
+    try {
+      const grant = await api.manualAccess();
+      const url = new URL(grant.url, location.origin);
+      url.searchParams.set("ros", new URL(grant.rosbridge, location.origin.replace(/^https:/, "wss:")).href);
+      if (tab) { tab.opener = null; tab.location.href = url.href; } else location.assign(url.href);
+    } catch (error) {
+      tab?.close();
+      throw error;
+    }
+  });
+});
 // The one path that creates a navigation order, shared by the dispatch form and
 // the map's right-click command. Receipts and duplicate protection live in api.
 async function submitOrder(to, { kind = "move", pickup = "" } = {}) {
@@ -1689,6 +1740,35 @@ function clearInactiveSceneBackground(status,fresh) {
   $("backgroundCaption").textContent="场景导航底图已停止作为当前发布底图。";
   $("backgroundCaption").hidden=false;renderMap();
 }
+// Background map picker: operators choose among maps imported in the map editor.
+async function refreshMapPicker() {
+  const select = $("liveMapPick");
+  if (!mapPickOperator) { select.hidden = true; return; }
+  try {
+    const [catalog, current] = await Promise.all([api.request("map-workspace/catalog"), api.request("map-background")]);
+    const maps = catalog.rasters.filter((r) => !r.builtin);
+    const builtin = catalog.rasters.find((r) => r.builtin);
+    select.replaceChildren(
+      new Option(`内置地图${builtin?.name ? "：" + builtin.name : ""}`, ""),
+      ...maps.map((r) => new Option(r.name || (r.originalImage || r.id).replace(/\.[^.]+$/, ""), r.id)),
+    );
+    select.value = current.map?.source === "selected" ? current.map.id : "";
+    select.disabled = current.map?.source === "published-scene"; // a published SIM scene owns the background
+    select.title = select.disabled ? "已发布的仿真场景正在使用自己的底图" : "选择运行底图；在地图编辑器中“导入 ROS 地图”可添加更多";
+    select.hidden = false;
+  } catch (error) {
+    select.hidden = true;
+    log("无法读取地图列表。 " + error.message, true);
+  }
+}
+$("liveMapPick").addEventListener("change", () => {
+  const rasterId = $("liveMapPick").value || null;
+  action(async () => {
+    await api.request("map-background/selection", { rasterId });
+    await loadBackground();
+    notify(rasterId ? "运行底图已切换。" : "已改回内置地图。");
+  }).finally(refreshMapPicker);
+});
 async function loadBackground() {
   const generation=++backgroundGeneration,image=$("mapBackground");
   background=null;image.onload=null;image.onerror=null;image.removeAttribute("href");
@@ -1757,7 +1837,7 @@ const editorDialog=document.createElement('dialog');editorDialog.id='editorWorks
 let editorFrame=null;
 document.addEventListener('click',event=>{const link=event.target.closest('a[href]');if(!link||event.ctrlKey||event.metaKey||event.shiftKey)return;const url=new URL(link.href,location.href);if(url.origin!==location.origin||!['/scene-builder.html','/editor.html'].includes(url.pathname))return;event.preventDefault();editorDialog.replaceChildren();editorFrame=document.createElement('iframe');editorFrame.title=url.pathname.includes('scene-builder')?'场景搭建与路线规划':'ROS地图导入与编辑';url.searchParams.set('embedded','1');editorFrame.src=url.href;editorDialog.append(editorFrame);editorDialog.showModal();});
 editorDialog.addEventListener('cancel',event=>{event.preventDefault();editorFrame?.contentWindow.postMessage({type:'fleet-editor-close-request'},location.origin);});
-window.addEventListener('message',event=>{if(event.origin!==location.origin||!editorFrame||event.source!==editorFrame.contentWindow)return;if(event.data?.type==='fleet-editor-close'){editorDialog.close();editorDialog.replaceChildren();editorFrame=null;sceneLibraryView?.controller.refresh();if(event.data.view==='simulation'){setView('simulation');simulationRunView?.controller.refresh();}}});
+window.addEventListener('message',event=>{if(event.origin!==location.origin||!editorFrame||event.source!==editorFrame.contentWindow)return;if(event.data?.type==='fleet-editor-close'){editorDialog.close();editorDialog.replaceChildren();editorFrame=null;sceneLibraryView?.controller.refresh();refreshMapPicker();if(event.data.view==='simulation'){setView('simulation');simulationRunView?.controller.refresh();}}});
 async function restoreReplayLink(){if(replayActive||!replayView||!api.authorized)return;const target=replayLinkTarget();if(target)await replayView.open(target);}
 
 window.PortalUpdates?.addReviewAction?.('operations',()=>{

@@ -226,7 +226,7 @@
       minY = Math.min(...ys),
       w = Math.max(2, Math.max(...xs) - minX),
       h = Math.max(2, Math.max(...ys) - minY);
-    camera = { x: minX - w * 0.1, y: minY - h * 0.1, w: w * 1.2, h: h * 1.2 };
+    camera = { x: minX - w * 0.04, y: minY - h * 0.04, w: w * 1.08, h: h * 1.08 };
     applyCamera();
   }
   function zoom(factor) {
@@ -286,7 +286,10 @@
         : "依次选择起点和终点；路线为单向。",
       station: "选择停车点位，关联一个 NOP 停车工位。",
     }[mode];
-    const unit = Math.max(0.018, camera.w / 150);
+    // Marker size follows what is on screen: a tall map is scaled by its height, not camera.w.
+    const box = $("editorSvg").getBoundingClientRect(),
+      shown = box.height ? Math.max(camera.w, (camera.h * box.width) / box.height) : camera.w,
+      unit = Math.max(0.018, shown / 150);
     $("draftPaths").innerHTML = draft.paths
       .map((p) => {
         const a = draft.points.find((v) => v.id === p.source),
@@ -519,7 +522,8 @@
       const image = await api.request(`map-workspace/rasters/${id}/image.png`, undefined, { rasterImage: true });
       return new Uint8Array(await image.arrayBuffer());
     }
-    const response = await fetch("/api/v1/map-background/image.png", { cache: "no-store" });
+    // The live background may be a picked map, not the bundled one: fetch the image the server names.
+    const response = await fetch(defaultBackground.imageUrl || "/api/v1/map-background/image.png", { cache: "no-store" });
     if (!response.ok) throw Error("地图图片暂不可用。");
     return new Uint8Array(await response.arrayBuffer());
   }
