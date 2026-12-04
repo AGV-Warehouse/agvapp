@@ -1,0 +1,12 @@
+{
+  "id": "pkg.events_replay_oee",
+  "name": "黑匣子回放与 KPI/OEE 看板",
+  "category": "feature_package",
+  "safetyClass": "READ_ONLY",
+  "entry": "index.html#/events",
+  "mutuallyExclusiveWith": [],
+  "assets": [
+    "src/pages/events/analytics-ui.js",
+    "src/pages/events/fleet-replay-ui.js"
+  ]
+}

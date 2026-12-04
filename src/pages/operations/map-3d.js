@@ -33,6 +33,63 @@
   }
 
   const finite = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
+  const posNum = (v, fallback = null) => (Number.isFinite(v) && v > 0 ? v : fallback);
+
+  // Sanitize optional 3D scene geometry (walls, obstacles, workcells) into plain data.
+  function sanitizeScene(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const s = raw.site;
+    const site = s && finite(s) && posNum(s.width) && posNum(s.depth)
+      ? {x: s.x, y: s.y, width: s.width, depth: s.depth} : null;
+    const walls = (raw.walls || []).filter(w => w && finite(w.start) && finite(w.end) &&
+      Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y) >= 0.01)
+      .map(w => ({
+        id: String(w.id || ''),
+        start: {x: w.start.x, y: w.start.y},
+        end: {x: w.end.x, y: w.end.y},
+        thickness: posNum(w.thickness, 0.15),
+        height: posNum(w.height, 2.4),
+      }));
+    const obstacles = (raw.obstacles || []).filter(o => o && finite(o) && posNum(o.width) && posNum(o.depth))
+      .map(o => ({
+        id: String(o.id || ''),
+        name: String(o.name || ''),
+        templateId: String(o.templateId || 'equipment-box-v1'),
+        x: o.x, y: o.y,
+        yaw: Number.isFinite(o.yaw) ? o.yaw : 0,
+        width: o.width, depth: o.depth,
+        height: posNum(o.height, 1.0),
+      }));
+    const workcells = (raw.workcells || []).filter(wc => wc && wc.footprint && finite(wc.footprint) &&
+      posNum(wc.footprint.width) && posNum(wc.footprint.depth))
+      .map(wc => {
+        const fp = wc.footprint;
+        const tb = wc.table && posNum(wc.table.clearHeight) && posNum(wc.table.topThickness) && posNum(wc.table.legWidth)
+          ? {clearHeight: wc.table.clearHeight, topThickness: wc.table.topThickness, legWidth: wc.table.legWidth} : null;
+        const tm = wc.terminal && finite(wc.terminal) && posNum(wc.terminal.height)
+          ? {
+              x: wc.terminal.x, y: wc.terminal.y,
+              yaw: Number.isFinite(wc.terminal.yaw) ? wc.terminal.yaw : 0,
+              height: wc.terminal.height,
+              tagId: Number.isInteger(wc.terminal.tagId) ? wc.terminal.tagId : null,
+            } : null;
+        return {
+          id: String(wc.id || ''),
+          name: String(wc.name || ''),
+          templateId: String(wc.templateId || 'buffer-v1'),
+          footprint: {x: fp.x, y: fp.y, yaw: Number.isFinite(fp.yaw) ? fp.yaw : 0, width: fp.width, depth: fp.depth},
+          table: tb,
+          terminal: tm,
+        };
+      });
+    if (!site && !walls.length && !obstacles.length && !workcells.length) return null;
+    return {
+      name: String(raw.name || ''),
+      releaseId: raw.releaseId || null,
+      sceneHash: raw.sceneHash || null,
+      site, walls, obstacles, workcells,
+    };
+  }
 
   // Polyline (metres) of every model path, curves sampled like the 2D map.
   function pathLines(model) {
@@ -48,15 +105,25 @@
     return {points, lines};
   }
 
-  function bounds(model) {
+  function bounds(model, scene = null) {
     const all = [...(model?.points || []), ...(model?.stations || [])].filter(finite);
+    if (scene?.site) {
+      all.push({x: scene.site.x, y: scene.site.y}, {x: scene.site.x + scene.site.width, y: scene.site.y + scene.site.depth});
+    }
+    for (const w of scene?.walls || []) all.push(w.start, w.end);
+    for (const o of scene?.obstacles || []) all.push({x: o.x, y: o.y});
+    for (const wc of scene?.workcells || []) {
+      all.push({x: wc.footprint.x, y: wc.footprint.y});
+      if (wc.terminal) all.push({x: wc.terminal.x, y: wc.terminal.y});
+    }
     if (!all.length) return {minX: -2, maxX: 2, minY: -2, maxY: 2};
     const xs = all.map(p => p.x), ys = all.map(p => p.y);
     return {minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys)};
   }
 
   // Everything the 3D view draws, as plain data. `traffic` is TrafficOverlay.
-  function describe({model, robots = [], orders = [], poses = [], traffic, context = {}}) {
+  function describe({model, scene = null, robots = [], orders = [], poses = [], traffic, context = {}}) {
+    const cleanScene = sanitizeScene(scene);
     const {points, lines} = pathLines(model);
     const line = name => lines.get(name);
     const routes = [], held = [], claimed = [], vehicles = [];
@@ -88,14 +155,15 @@
         vehicles.push({id: pose.id, color: '#8a94a6', x: pose.x, y: pose.y, yaw: Number.isFinite(pose.yaw) ? pose.yaw : null, note: null});
       }
     }
-    const stations = (model?.stations || []).filter(finite).map(s => ({id: s.id, label: s.label || s.name || s.id, x: s.x, y: s.y}));
+    const stations = (model?.stations || []).filter(finite).map(s => ({id: s.id, label: s.label || s.name || s.id, x: s.x, y: s.y, locked: s.locked === true}));
+    const lockedLanes = (model?.paths || []).filter(p => p.locked === true && lines.has(p.id)).map(p => lines.get(p.id));
     const halts = (model?.points || []).filter(finite).filter(p => !String(p.id).includes('~')).map(p => ({id: p.id, x: p.x, y: p.y}));
-    return {bounds: bounds(model), lanes: [...lines.values()], points: halts, stations, routes, held, claimed, vehicles};
+    return {bounds: bounds(model, cleanScene), scene: cleanScene, lanes: [...lines.values()], lockedLanes, points: halts, stations, routes, held, claimed, vehicles};
   }
 
   // Signature of the parts that need new meshes (not vehicle motion).
   function layoutKey(view) {
-    return JSON.stringify([view.lanes, view.stations, view.points]);
+    return JSON.stringify([view.lanes, view.lockedLanes || [], view.stations, view.points, view.scene]);
   }
   function trafficKey(view) {
     return JSON.stringify([view.routes, view.held, view.claimed, view.vehicles.map(v => [v.id, v.color, v.note?.text])]);
@@ -230,15 +298,154 @@
     sun.position.set(-4, 10, 6);
     scene.add(sun);
     const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 500);
-    const layout = new THREE.Group(), traffic = new THREE.Group(), fleet = new THREE.Group();
-    scene.add(layout, traffic, fleet);
+    const layout = new THREE.Group(), buildings = new THREE.Group(), traffic = new THREE.Group(), fleet = new THREE.Group();
+    scene.add(layout, buildings, traffic, fleet);
 
     // Orbit camera around a target: spherical (distance, azimuth, tilt).
     const orbit = {target: new THREE.Vector3(), distance: 10, azimuth: 0, tilt: 0.85};
     const goal = {target: new THREE.Vector3(), distance: 10, azimuth: 0, tilt: 0.85};
     let view = null, layoutSignature = '', trafficSignature = '', fitted = false;
+    let wallMode = 'semi', followEnabled = false, selectedIds = [];
+    const wallMaterials = [];
     const vehicles = new Map();
     let frame = 0, last = 0, disposed = false;
+
+    function applyWallMode() {
+      buildings.visible = wallMode !== 'hidden';
+      const semi = wallMode === 'semi';
+      for (const material of wallMaterials) {
+        material.transparent = semi;
+        material.opacity = semi ? 0.45 : 1;
+        material.depthWrite = !semi;
+        material.needsUpdate = true;
+      }
+    }
+
+    function buildBuildings(sc) {
+      disposeTree(buildings);
+      buildings.clear();
+      wallMaterials.length = 0;
+      if (!sc) return;
+
+      if (sc.site) {
+        const {x, y, width, depth} = sc.site;
+        const pad = new THREE.Mesh(
+          new THREE.PlaneGeometry(width, depth),
+          new THREE.MeshStandardMaterial({color: 0xf0f4f9, roughness: 0.92}),
+        );
+        pad.rotation.x = -Math.PI / 2;
+        pad.position.set(x + width / 2, 0.002, -(y + depth / 2));
+        buildings.add(pad);
+        const outline = [
+          new THREE.Vector3(x, 0.004, -y),
+          new THREE.Vector3(x + width, 0.004, -y),
+          new THREE.Vector3(x + width, 0.004, -(y + depth)),
+          new THREE.Vector3(x, 0.004, -(y + depth)),
+          new THREE.Vector3(x, 0.004, -y),
+        ];
+        buildings.add(new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(outline),
+          new THREE.LineBasicMaterial({color: 0x9fb0c6}),
+        ));
+      }
+
+      if (sc.walls?.length) {
+        const wallMat = new THREE.MeshStandardMaterial({color: 0x7b8ea6, roughness: 0.82, metalness: 0.05});
+        const capMat = new THREE.MeshStandardMaterial({color: 0x52657d, roughness: 0.7});
+        wallMaterials.push(wallMat, capMat);
+        for (const w of sc.walls) {
+          const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y);
+          const group = new THREE.Group();
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, w.height, w.thickness), wallMat);
+          mesh.position.y = w.height / 2;
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(len, 0.03, w.thickness + 0.02), capMat);
+          cap.position.y = w.height + 0.015;
+          group.add(mesh, cap);
+          group.position.set((w.start.x + w.end.x) / 2, 0, -(w.start.y + w.end.y) / 2);
+          group.rotation.y = Math.atan2(w.end.y - w.start.y, w.end.x - w.start.x);
+          buildings.add(group);
+        }
+      }
+
+      for (const o of sc.obstacles || []) {
+        const isBumper = o.templateId === 'bumper-v1';
+        const isCol = o.templateId === 'rect-column-v1';
+        const color = isBumper ? 0xd48c28 : isCol ? 0x7c8a9c : 0x5d7494;
+        const mat = new THREE.MeshStandardMaterial({color, roughness: isBumper ? 0.55 : 0.72, metalness: isBumper ? 0.05 : 0.12});
+        const group = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(o.width, o.height, o.depth), mat);
+        body.position.y = o.height / 2;
+        group.add(body);
+        if (!isBumper && !isCol) {
+          const trim = new THREE.Mesh(
+            new THREE.BoxGeometry(Math.max(0.05, o.width - 0.06), 0.04, Math.max(0.05, o.depth - 0.06)),
+            new THREE.MeshStandardMaterial({color: 0x8ea4c2, roughness: 0.45, metalness: 0.25}),
+          );
+          trim.position.y = o.height + 0.02;
+          group.add(trim);
+        }
+        group.position.set(o.x, 0, -o.y);
+        group.rotation.y = o.yaw;
+        buildings.add(group);
+      }
+
+      for (const wc of sc.workcells || []) {
+        const fp = wc.footprint;
+        const wcGroup = new THREE.Group();
+        wcGroup.position.set(fp.x, 0, -fp.y);
+        wcGroup.rotation.y = fp.yaw;
+
+        // Footprint floor bay highlight
+        const bay = new THREE.Mesh(
+          new THREE.PlaneGeometry(fp.width, fp.depth),
+          new THREE.MeshBasicMaterial({color: wc.templateId === 'lift-table-v1' ? 0x7a6bb8 : 0x4b7bd1, transparent: true, opacity: 0.16, depthWrite: false}),
+        );
+        bay.rotation.x = -Math.PI / 2;
+        bay.position.y = 0.005;
+        wcGroup.add(bay);
+
+        if (wc.templateId === 'lift-table-v1' && wc.table) {
+          const {clearHeight, topThickness, legWidth} = wc.table;
+          const legMat = new THREE.MeshStandardMaterial({color: 0x4b5c73, roughness: 0.55, metalness: 0.3});
+          const topMat = new THREE.MeshStandardMaterial({color: 0x7364b0, roughness: 0.5, metalness: 0.18});
+          const hx = Math.max(0.02, fp.width / 2 - legWidth / 2);
+          const hz = Math.max(0.02, fp.depth / 2 - legWidth / 2);
+          for (const sx of [-hx, hx]) {
+            for (const sz of [-hz, hz]) {
+              const leg = new THREE.Mesh(new THREE.BoxGeometry(legWidth, clearHeight, legWidth), legMat);
+              leg.position.set(sx, clearHeight / 2, sz);
+              wcGroup.add(leg);
+            }
+          }
+          const tabletop = new THREE.Mesh(new THREE.BoxGeometry(fp.width, topThickness, fp.depth), topMat);
+          tabletop.position.y = clearHeight + topThickness / 2;
+          wcGroup.add(tabletop);
+        }
+        buildings.add(wcGroup);
+
+        if (wc.terminal) {
+          const tm = wc.terminal;
+          const tGroup = new THREE.Group();
+          tGroup.position.set(tm.x, 0, -tm.y);
+          tGroup.rotation.y = tm.yaw;
+          const base = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.42), new THREE.MeshStandardMaterial({color: 0x3b485b, roughness: 0.7}));
+          base.position.y = 0.02;
+          const postH = Math.max(0.2, tm.height);
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, postH, 0.06), new THREE.MeshStandardMaterial({color: 0x52627a, roughness: 0.5}));
+          post.position.y = postH / 2;
+          const board = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.32, 0.32), new THREE.MeshStandardMaterial({color: 0xd9822b, roughness: 0.45}));
+          board.position.y = tm.height;
+          tGroup.add(base, post, board);
+          if (tm.tagId !== null) {
+            const tag = textSprite(THREE, 'Tag ' + tm.tagId, {size: 0.18, color: '#7c3f08', background: 'rgba(255,246,232,0.95)', border: '#d9822b'});
+            tag.position.set(0, tm.height + 0.28, 0);
+            tGroup.add(tag);
+          }
+          buildings.add(tGroup);
+        }
+      }
+      applyWallMode();
+    }
 
     function placeCamera() {
       const {target, distance, azimuth, tilt} = orbit;
@@ -281,6 +488,10 @@
       layout.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(grid), new THREE.LineBasicMaterial({color: 0xd3dae4})));
       const laneMaterial = new THREE.MeshStandardMaterial({color: 0xa9b6c8, roughness: 0.9});
       for (const lane of view.lanes) layout.add(strip(THREE, lane, 0.1, LIFT.lane, laneMaterial));
+      if (view.lockedLanes?.length) {
+        const lockedLaneMat = new THREE.MeshStandardMaterial({color: 0xd64545, roughness: 0.7});
+        for (const lane of view.lockedLanes) layout.add(strip(THREE, lane, 0.13, LIFT.lane + 0.004, lockedLaneMat));
+      }
       const pointMaterial = new THREE.MeshStandardMaterial({color: 0x8a9ab0});
       for (const point of view.points) {
         const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.01, 16), pointMaterial);
@@ -288,15 +499,20 @@
         layout.add(disc);
       }
       const stationMaterial = new THREE.MeshStandardMaterial({color: 0x5b6b82, roughness: 0.6});
+      const lockedStationMat = new THREE.MeshStandardMaterial({color: 0xd64545, roughness: 0.5});
       for (const station of view.stations) {
-        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 0.5), new THREE.MeshStandardMaterial({color: 0xd6deea}));
+        const isLocked = station.locked === true;
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 0.5), new THREE.MeshStandardMaterial({color: isLocked ? 0xf8d7da : 0xd6deea}));
         pad.position.set(station.x, 0.01, -station.y);
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), stationMaterial);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), isLocked ? lockedStationMat : stationMaterial);
         post.position.set(station.x - 0.25, 0.25, -station.y - 0.25);
-        const label = textSprite(THREE, station.label, {size: 0.22, color: '#33435a'});
+        const label = textSprite(THREE, isLocked ? `${station.label}（封锁）` : station.label, isLocked
+          ? {size: 0.22, color: '#9c2323', background: 'rgba(255,240,240,0.95)', border: '#d64545'}
+          : {size: 0.22, color: '#33435a'});
         label.position.set(station.x, 0.62, -station.y);
         layout.add(pad, post, label);
       }
+      buildBuildings(view.scene);
     }
 
     function buildTraffic() {
@@ -376,6 +592,10 @@
         if (Math.hypot(t.x - entry.x, t.y - entry.y) > 0.002 || (t.yaw !== null && Math.abs(lerpAngle(entry.yaw, t.yaw, 1) - entry.yaw) > 0.002)) moving = true;
         entry.group.position.set(entry.x, 0, -entry.y);
         entry.group.rotation.y = entry.yaw;
+      }
+      if (followEnabled && selectedIds.length === 1) {
+        const followed = vehicles.get(selectedIds[0]);
+        if (followed) goal.target.set(followed.x, 0.15, -followed.y);
       }
       orbit.target.lerp(goal.target, kc);
       orbit.distance += (goal.distance - orbit.distance) * kc;
@@ -457,7 +677,7 @@
       if (layoutNow !== layoutSignature) { buildLayout(); layoutSignature = layoutNow; }
       if (trafficNow !== trafficSignature) { buildTraffic(); trafficSignature = trafficNow; }
       syncVehicles();
-      if (!fitted && (view.points.length || view.stations.length)) {
+      if (!fitted && (view.points.length || view.stations.length || view.scene?.site || view.scene?.walls?.length || view.scene?.obstacles?.length)) {
         fitted = true; resize(); fit();
         orbit.target.copy(goal.target); orbit.distance = goal.distance; orbit.azimuth = goal.azimuth; orbit.tilt = goal.tilt;
       }
@@ -465,11 +685,24 @@
     }
 
     function setSelection(ids = []) {
+      selectedIds = [...ids];
       for (const [id, entry] of vehicles) {
         const selected = ids.includes(id);
         entry.group.scale.setScalar(selected ? 1.15 : 1);
         entry.group.userData.label.material.opacity = !ids.length || selected ? 1 : 0.55;
       }
+      wake();
+    }
+
+    function setWallMode(mode) {
+      if (!['semi', 'solid', 'hidden'].includes(mode)) return;
+      wallMode = mode;
+      applyWallMode();
+      wake();
+    }
+
+    function setFollow(enabled) {
+      followEnabled = Boolean(enabled);
       wake();
     }
 
@@ -484,10 +717,10 @@
 
     resize();
     const zoom = factor => { goal.distance = Math.min(200, Math.max(1.2, goal.distance * factor)); wake(); };
-    return {update, fit, zoom, top: () => fit(0), oblique: () => fit(0.85), setSelection, dispose};
+    return {update, fit, zoom, top: () => fit(0), oblique: () => fit(0.85), setSelection, setWallMode, setFollow, dispose};
   }
 
-  const api = {describe, pathLines, bounds, layoutKey, trafficKey, lerpAngle, loadThree, webglAvailable, mount, THREE_SRC};
+  const api = {describe, sanitizeScene, pathLines, bounds, layoutKey, trafficKey, lerpAngle, loadThree, webglAvailable, mount, THREE_SRC};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.Map3D = api;
 })(globalThis);

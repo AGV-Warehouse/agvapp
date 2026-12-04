@@ -172,3 +172,99 @@
   .scene-floorplan-panel>summary { flex-wrap:wrap; }
   .scene-floorplan-fields input[type=number] { font-size:16px; }
 }
+
+/* ---- Scene Builder Step 2 & Step 3 hierarchy polish ----------------------- */
+.draft-label {
+  background: #eef3fa;
+  color: #466086;
+  border: 1px solid #d6e1f0;
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.scene-workcell {
+  background: #f8fafd;
+  border: 1px solid #e1e9f3;
+  border-radius: 9px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+.scene-workcell h3 {
+  font-size: 13px;
+  margin: 0 0 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e5edf6;
+}
+.scene-workcell > p {
+  font-size: 11px;
+  color: #5b6d85;
+  line-height: 1.5;
+}
+.scene-network details {
+  background: #f8fafd;
+  border: 1px solid #e1e9f3;
+  border-radius: 9px;
+  padding: 9px 11px;
+  margin-top: 10px;
+}
+.scene-network details[open] > summary {
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid #e5edf6;
+}
+.scene-network label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.scene-network input[type="checkbox"] {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  flex: 0 0 16px;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: var(--blue);
+}
+.scene-network h2 {
+  font-size: 14px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e7eef6;
+}
+.scene-network h3 {
+  font-size: 12px;
+  color: #364c69;
+  margin: 12px 0 6px;
+}
+.scene-network p {
+  font-size: 11px;
+  color: #5d6f88;
+}
+.scene-generation,
+.scene-publication {
+  border-radius: 12px;
+  box-shadow: 0 2px 6px #182b4908;
+}
+.scene-generation > p,
+.scene-publication > p,
+.generation-source-note {
+  padding: 8px 12px;
+  background: #f7f9fc;
+  border-left: 3px solid #cbd7e8;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #586b84;
+  line-height: 1.55;
+}
+.scene-generation h2,
+.scene-publication h2 {
+  font-size: 18px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #edf2f8;
+  margin-bottom: 10px;
+}

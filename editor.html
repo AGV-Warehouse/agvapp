@@ -6,7 +6,7 @@
     <script src="portal-update.js"></script><script src="portal-i18n-en.js"></script><script src="portal-i18n.js"></script>
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#172337" />
-    <title>Fleetserver · 场地地图编辑器</title>
+    <title>AGV 车队 · 场地地图编辑器</title>
     <link rel="icon" href="icon.svg" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="editor.css" />
@@ -222,10 +222,19 @@
               <div class="export-actions">
                 <button id="saveBundle" class="button">下载地图包</button
                 ><button id="exportModel" class="button">
-                  导出 openTCS JSON
+                  导出纯路网 JSON
+                </button><button id="exportModelWithVehicles" class="button">
+                  导出含车辆的 openTCS JSON
+                </button><button id="publishDraftToHub" class="button button-primary" hidden>
+                  发布草稿到 openTCS
                 </button>
               </div>
             </div>
+            <div class="editor-vehicle-export-fields">
+              <label>车辆列表（逗号分隔）<input id="exportVehicles" type="text" value="AGV-01" placeholder="AGV-01" /></label>
+              <label>厂商命名空间<input id="exportManufacturer" type="text" value="AGVWarehouse" placeholder="AGVWarehouse" /></label>
+            </div>
+            <p id="hubPublishStatus" class="fine-print" hidden></p>
             <div id="validationResults" class="validation-results">
               <p>
                 检查草稿中的名称、引用、路线长度和

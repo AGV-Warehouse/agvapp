@@ -615,9 +615,44 @@
   function nameFile(suffix) {
     return (draft.name.replace(/[^a-zA-Z0-9_-]/g, "_") || "map") + suffix;
   }
+  function parseVehicleList() {
+    return ($("exportVehicles")?.value || "AGV-01")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  async function loadHubAndRobotsStatus() {
+    const hubBtn = $("publishDraftToHub");
+    const statusEl = $("hubPublishStatus");
+    try {
+      const hub = await api.request("hub/scene");
+      if (hubBtn) hubBtn.hidden = !hub?.enabled;
+      if (statusEl) {
+        if (hub?.enabled) {
+          statusEl.hidden = false;
+          statusEl.textContent = hub.active
+            ? `Hub 模式已启用 · 当前生效：${hub.active.mapId}（修订 ${hub.active.revision} · ${hub.active.manufacturer}）`
+            : "Hub 模式已启用：可将已保存的 ROS 地图草稿直接发布到 openTCS（有在途订单时自动拒绝）。";
+        } else {
+          statusEl.hidden = true;
+        }
+      }
+    } catch (_) {
+      if (hubBtn) hubBtn.hidden = true;
+    }
+    try {
+      const fleet = await api.request("robots");
+      const ids = (fleet?.robots || []).map((r) => r.id).filter(Boolean);
+      const input = $("exportVehicles");
+      if (input && ids.length && input.value.trim() === "AGV-01") {
+        input.value = ids.join(", ");
+      }
+    } catch (_) {}
+  }
   async function loadWorkspace() {
     const accessRevision = api.keyRevision;
     const index = await catalog();
+    await loadHubAndRobotsStatus();
     let id = null;
     if (requestedDraftId && discard()) id = requestedDraftId;
     else if (!dirty && !identifier && index.defaultDraftId && draft.rasterId === defaultBackground?.id) id = index.defaultDraftId;
@@ -778,6 +813,48 @@
       toast(
         "已下载 openTCS REST 模型 JSON，仅包含新拓扑，不含车辆或驱动属性，尚未发布。",
       );
+    });
+  $("exportModelWithVehicles").onclick = () =>
+    run(async () => {
+      if (!requireSession()) return;
+      const vehicles = parseVehicleList();
+      if (!vehicles.length) throw Error("请至少填写一个车辆编号（如 AGV-01）。");
+      const manufacturer = ($("exportManufacturer")?.value || "AGVWarehouse").trim() || "AGVWarehouse";
+      const value = await request("drafts/export", {
+        draft,
+        vehicles,
+        manufacturer,
+        mapId: draft.mapId,
+      });
+      report(value.validation);
+      download(value.model, nameFile("-with-vehicles.opentcs.json"));
+      toast(`已下载含车辆（${vehicles.join("、")}）的 openTCS JSON，尚未发布到内核。`);
+    });
+  $("publishDraftToHub").onclick = () =>
+    run(async () => {
+      if (!requireSession()) return;
+      if (!identifier || dirty) {
+        throw Error("发布到 openTCS 前请先保存当前地图草稿。");
+      }
+      const vehicles = parseVehicleList();
+      if (!vehicles.length) throw Error("请至少填写一个车辆编号（如 AGV-01）。");
+      const manufacturer = ($("exportManufacturer")?.value || "AGVWarehouse").trim() || "AGVWarehouse";
+      if (
+        !confirm(
+          `确认将草稿「${draft.name}」（修订 ${revision}，车辆：${vehicles.join("、")}，mapId=${draft.mapId}）发布到 openTCS？若存在在途订单将被拒绝。`,
+        )
+      ) {
+        return;
+      }
+      const result = await api.request("hub/publish-map-draft", {
+        draftId: identifier,
+        revision,
+        vehicles,
+        manufacturer,
+        mapId: draft.mapId,
+      });
+      await loadHubAndRobotsStatus();
+      toast(`已将草稿发布到 openTCS（mapId=${result?.summary?.mapId || draft.mapId}）。`);
     });
   $("saveBundle").onclick = () =>
     run(async () => {
@@ -1090,8 +1167,12 @@
       event.preventDefault();
       removeSelected();
     } else if (key === "escape") {
-      selected = null;
-      setTool("select");
+      if (embeddedWorkspace && !selected && mode === "select" && !document.querySelector("dialog[open]")) {
+        leaveWorkspace();
+      } else {
+        selected = null;
+        setTool("select");
+      }
     } else if (
       !(event.ctrlKey || event.metaKey || event.altKey) &&
       { v: "select", p: "point", l: "path", s: "station" }[key]
@@ -1107,6 +1188,22 @@
   root.PortalUpdates?.addGuard('map-editor',()=>dirty?'地图编辑器有未保存修改，请先保存或明确放弃修改，再更新。':busy?'地图编辑器正在处理，请等待完成后再更新。':root.PortalUpdates.apiBlocker(api));
   root.PortalUpdates?.ready();
   render();
+  const embeddedWorkspace=new URL(location.href).searchParams.get('embedded')==='1'&&parent!==window;
+  function requestParentAuth(){
+    if(!embeddedWorkspace||api.portalSessionURL?.()||api.authorized)return Promise.resolve();
+    return new Promise(resolve=>{
+      let settled=false;
+      const done=()=>{if(settled)return;settled=true;window.removeEventListener('message',onKey);clearTimeout(timer);resolve();};
+      const onKey=async e=>{
+        if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='fleet-editor-auth-key'||typeof e.data.key!=='string'||!e.data.key)return;
+        try{await api.loginPortal(e.data.key);}catch(_){}
+        done();
+      };
+      const timer=setTimeout(done,400);
+      window.addEventListener('message',onKey);
+      parent.postMessage({type:'fleet-editor-auth-request'},location.origin);
+    });
+  }
   run(async () => {
     const value = await api.request("map-background");
     defaultBackground = value.available ? value.map : null;
@@ -1120,8 +1217,7 @@
       fit();
       render();
     }
-  }).finally(() => { sessionReady = true; api.watchPortalSession(); });
-  const embeddedWorkspace=new URL(location.href).searchParams.get('embedded')==='1'&&parent!==window;
+  }).finally(() => { sessionReady = true; api.watchPortalSession().then(requestParentAuth); });
   function leaveWorkspace(){if(!discard())return;if(embeddedWorkspace)parent.postMessage({type:'fleet-editor-close'},location.origin);else location.href='./#/maps';}
   document.querySelectorAll('a[href="./#/maps"]').forEach(a=>a.onclick=e=>{e.preventDefault();leaveWorkspace();});
   window.addEventListener('message',e=>{if(!embeddedWorkspace||e.origin!==location.origin||e.source!==parent)return;if(e.data?.type==='fleet-editor-close-request')leaveWorkspace();});

@@ -1,0 +1,12 @@
+{
+  "id": "pkg.call_terminal",
+  "name": "工位扫码呼叫终端",
+  "category": "feature_package",
+  "safetyClass": "SAFE_SUPERVISED",
+  "entry": "call.html",
+  "mutuallyExclusiveWith": [],
+  "assets": [
+    "call.html",
+    "src/pages/call/call-ui.js"
+  ]
+}

@@ -225,6 +225,7 @@
         detail: alert.detail || "", route: alert.orderId ? "missions" : "fleet", id: alert.id, acknowledged: Boolean(alert.acknowledged) });
     }
     // When the gateway reports alerts it owns offline/fault/failed; derive only what it does not report.
+    const waitingAlerts = new Set((alerts || []).filter((a) => a.kind === "WAITING_TOO_LONG").map((a) => a.vehicleId || a.robotId).filter(Boolean));
     for (const robot of robots) {
       if (!connected) break;
       if (robot.stationWork?.needsOperator)
@@ -233,7 +234,7 @@
       if (robot.stale || !robot.online) { if (!alertsSupported) items.push({ level: "alert", vehicle: robot.id, text: robot.stale ? "信号中断" : "离线", route: "fleet" }); }
       else if (robot.status === "ERROR") { if (!alertsSupported) items.push({ level: "alert", vehicle: robot.id, text: "车辆报告故障", route: "fleet" }); }
       else if (robot.paused) items.push({ level: "warn", vehicle: robot.id, text: "已暂停，不会接新任务", route: "fleet" });
-      else if (waiting[robot.id]) items.push({ level: "warn", vehicle: robot.id, text: waiting[robot.id], route: "operations" });
+      else if (waiting[robot.id] && !waitingAlerts.has(robot.id)) items.push({ level: "warn", vehicle: robot.id, text: waiting[robot.id], route: "operations" });
     }
     const hour = Date.now() - 3600e3;
     for (const order of alertsSupported ? [] : orders) {

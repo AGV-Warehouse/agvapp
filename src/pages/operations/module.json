@@ -1,0 +1,13 @@
+{
+  "id": "pkg.operations_rts",
+  "name": "二维/三维 RTS 运行总览",
+  "category": "feature_package",
+  "safetyClass": "SAFE_SUPERVISED",
+  "entry": "index.html#/operations",
+  "mutuallyExclusiveWith": [],
+  "assets": [
+    "src/pages/operations/map-3d.js",
+    "src/pages/operations/rts-map.js",
+    "src/pages/operations/traffic-overlay.js"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "pkg.missions_history",
+  "name": "任务、排队与事件检索",
+  "category": "feature_package",
+  "safetyClass": "SAFE_SUPERVISED",
+  "entry": "index.html#/missions",
+  "mutuallyExclusiveWith": [],
+  "assets": [
+    "src/pages/missions/history-ui.js"
+  ]
+}

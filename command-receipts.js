@@ -2,6 +2,7 @@
   function mount(container, api) {
     if (!container) throw Error("Receipt container required");
     const el = (tag, text) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; return node; };
+    const formatDateTime = (v) => { const d = new Date(v); if (!Number.isFinite(d.getTime())) return "服务端查询记录"; const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
     const commands={create_order:"创建导航任务",pause:"暂停",resume:"恢复",cancel_order:"撤回订单",finish_stopped_run:"结束已停稳的故障任务",server_lookup:"服务端查询"};
     const statuses={PREPARED:"已保存，发送结果待核对",DISPATCHING:"处理中",UNKNOWN:"结果不确定",ACCEPTED:"请求已受理",REJECTED:"请求已拒绝"};
     let message = "", working = false, queryText = "", filterText = "";
@@ -37,7 +38,7 @@
       for (const record of state.records.filter(record=>!filterText||JSON.stringify(record).toLowerCase().includes(filterText.toLowerCase()))) {
         const article = el("article"), receipt = record.receipt, command=record.envelope.command;
         const outcome=record.order?.state==='FINISHED'?'导航订单已完成':record.order?.state==='FAILED'?'导航订单未成功':statuses[record.status]||record.status;
-        article.append(el('h3',[command.robotId||commands[command.type]||'操作',command.destination?'前往 '+command.destination:'',outcome].filter(Boolean).join(' · ')),el('p',record.envelope.issuedAt?new Date(record.envelope.issuedAt).toLocaleString():'服务端查询记录'));
+        article.append(el('h3',[command.robotId||commands[command.type]||'操作',command.destination?'前往 '+command.destination:'',outcome].filter(Boolean).join(' · ')),el('p',record.envelope.issuedAt?formatDateTime(record.envelope.issuedAt):'服务端查询记录'));
         if(!['ACCEPTED','REJECTED'].includes(record.status))article.append(el('p','此操作结果待核对。请查询原回执后再决定下一步。'));
         const evidence=el('details');evidence.append(el('summary','回执、来源与完整依据'));article.append(evidence);container.append(article);
         const detail=article;
@@ -53,6 +54,24 @@
           if(error) evidence.append(el("p",`${label}：${error.code || "ERROR"} / ${error.message}`));
         const refresh = el("button", "查询原始回执"); refresh.type = "button"; refresh.disabled = working || !state.authorized;
         refresh.onclick = () => query(record.envelope.requestId); article.append(refresh);
+        if (record.queryError?.code === "RECEIPT_NOT_FOUND" || record.queryError?.status === 404) {
+          const dismiss = el("button", "移除已失效本地记录");
+          dismiss.type = "button";
+          dismiss.disabled = working;
+          dismiss.onclick = async () => {
+            working = true;
+            try {
+              await api.dismissNotFoundReceipt(record.envelope.requestId);
+              message = "已移除经服务端核实失效（404）的本地记录。";
+            } catch (err) {
+              message = `${err.code || "ERROR"}: ${err.message}`;
+            } finally {
+              working = false;
+              render();
+            }
+          };
+          article.append(dismiss);
+        }
       }
       const status = el("p", message); status.setAttribute("role", "status"); container.append(status);
     }

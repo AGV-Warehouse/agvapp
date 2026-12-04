@@ -60,8 +60,27 @@
     "Plant map": "运行地图",
     "Refresh plant model": "刷新运行模型",
     "Positive Y points upwards": "Y 轴正方向朝上",
+    "Zoom in": "放大",
     "Zoom out": "缩小",
     "Fit plant to view": "适应视图",
+    "Fleet summary": "车队概览",
+    "Select an object": "未选择对象",
+    "Choose a vehicle, point or path to inspect its live details.": "选择车辆、点位或路线查看实时详情。",
+    "Click an object on the map or choose a vehicle from the sidebar.": "点击地图上的对象，或从左侧选择车辆。",
+    "Reported vehicle position": "车辆报告位置",
+    "Select an available vehicle to create an order.": "请选择可用车辆以派车。",
+    "Read-only session": "仅查看会话",
+    "Waiting for live state": "等待实时状态",
+    "Connecting to live data": "正在连接实时数据",
+    "Interactive plant topology": "交互式运行地图",
+    "Orders and activity": "订单与日志",
+    "Operations data": "运行数据",
+    "Activity log": "页面连接日志",
+    "Non-JSON API response; request outcome is uncertain": "服务器返回了非 JSON 响应，请求结果不确定",
+    "Invalid command or request ID": "无效的命令或请求编号",
+    "Request outcome is uncertain; query the original receipt": "请求结果不确定，请查询原回执",
+    "Invalid API response": "无效的接口响应",
+    "Cross-tab command lock unavailable; no command sent": "当前浏览器不支持跨标签页请求锁，未发送命令",
     "Vehicle overview": "车辆概览",
     "Object inspector": "对象详情",
     "Inspector tabs": "详情标签页",
@@ -98,6 +117,8 @@
     [/^(\d+) reported$/, (m) => `${m[1]} 台已报告`],
     [/^Unable to load the fleet\. (.+)$/, (m) => `无法读取车队：${m[1]}`],
     [/^(\d+)s ago$/, (m) => `${m[1]} 秒前`],
+    [/^(?:Order|Task) (\S+) accepted\.$/, (m) => `任务 ${m[1]} 已受理。`],
+    [/^(?:Order|Task) (\S+) queued\.$/, (m) => `任务 ${m[1]} 已加入排队。`],
   ];
 
   // Chinese punctuation -> English, applied to English output only.
@@ -117,6 +138,8 @@
 
   let dict = null;
   let segmentRe = null;
+  let protectedTerms = [];
+  let protectedRe = null;
   function dictionary() {
     if (!dict) {
       dict = root.PortalI18nEN || {};
@@ -136,6 +159,16 @@
     return value;
   }
 
+  function setProtectedTerms(terms = []) {
+    const next = [...new Set((terms || []).filter((t) => typeof t === "string" && CJK.test(t) && t.trim().length >= 2).map((t) => t.trim()))]
+      .sort((a, b) => b.length - a.length);
+    if (next.length === protectedTerms.length && next.every((v, i) => v === protectedTerms[i])) return;
+    protectedTerms = next;
+    protectedRe = next.length ? new RegExp(next.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g") : null;
+    cache.clear();
+    if (typeof document !== "undefined" && lang === "en") applyDocument();
+  }
+
   function splitSpace(text) {
     const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
     return [m[1], m[2], m[3]];
@@ -151,7 +184,16 @@
     let out;
     if (Object.hasOwn(d, core)) out = d[core];
     else {
-      out = segmentRe ? core.replace(segmentRe, (seg) => "\u0001" + d[seg] + "\u0001") : core;
+      const saved = [];
+      const work = protectedRe
+        ? core.replace(protectedRe, (term) => {
+            const idx = saved.length;
+            saved.push(term);
+            return `\u0002${idx}\u0002`;
+          })
+        : core;
+      out = segmentRe ? work.replace(segmentRe, (seg) => "\u0001" + d[seg] + "\u0001") : work;
+      if (saved.length) out = out.replace(/(^|[\s(·：:])在\s*(?=\u0002)/g, "$1At ");
       out = out.replace(/\u0001+/g, (_m, offset, whole) => {
         const prev = whole[offset - 1];
         const next = whole[offset + _m.length];
@@ -160,13 +202,15 @@
         return " ";
       });
       for (const [re, rep] of PUNCT) out = out.replace(re, rep);
-      out = out.replace(/ {2,}/g, " ").trim();
+      if (saved.length) out = out.replace(/\u0002(\d+)\u0002/g, (_, idx) => saved[Number(idx)]);
+      out = out.replace(/\s+([,.:;!?])/g, "$1").replace(/ {2,}/g, " ").trim();
     }
     return remember("en:" + text, lead + out + tail);
   }
 
   function toChinese(text) {
-    const [lead, core, tail] = splitSpace(text);
+    const [lead, raw, tail] = splitSpace(text);
+    const core = raw.replace(/\s+/g, " ");
     if (!core || HAN.test(core)) return text;
     if (Object.hasOwn(ZH, core)) return lead + ZH[core] + tail;
     for (const [re, fn] of ZH_PATTERNS) {
@@ -218,6 +262,7 @@
     toChinese,
     setLang,
     setIfChanged,
+    setProtectedTerms,
     onChange: null,
   };
   root.PortalI18n = api;

@@ -10,20 +10,61 @@
   const object = value => value && typeof value==="object" && !Array.isArray(value);
   const timestamp = value => typeof value==="string" && /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
   const TASK_ACTIONS=["move","pick","drop","wait","charge"];
+  const WHEN_BUSY=["reject","queue"];
+  const PRIORITIES=["URGENT","HIGH","NORMAL","LOW"];
+  const VEHICLE_MODES=["ACTIVE","DRAIN","MAINTENANCE"];
+  const PORTAL_ROLES=["viewer","operator","maintenance","engineer","admin"];
+  const validWhenBusy=command=>!("whenBusy" in command) || WHEN_BUSY.includes(command.whenBusy);
+  const validPriority=command=>!("priority" in command) || PRIORITIES.includes(command.priority);
+  const validDeadline=command=>!("deadline" in command) || command.deadline===null || timestamp(command.deadline);
+  const validMetadata=command=>{
+    if(!("metadata" in command) || command.metadata===null) return true;
+    if(!object(command.metadata)) return false;
+    const allowed=["loadId","batchId","material","externalOrderId"];
+    return Object.keys(command.metadata).every(k=>allowed.includes(k) && (command.metadata[k]===null || typeof command.metadata[k]==="string" && command.metadata[k].length<=128));
+  };
   function validTransport(command) {
     const keys=Object.keys(command).filter(k=>k!=="type");
-    return keys.every(k=>k==="robotId" || k==="steps") && (!("robotId" in command) || identifier(command.robotId)) &&
+    return keys.every(k=>["robotId","steps","whenBusy","priority","deadline","metadata"].includes(k)) &&
+      (!("robotId" in command) || identifier(command.robotId)) &&
+      validWhenBusy(command) && validPriority(command) && validDeadline(command) && validMetadata(command) &&
       Array.isArray(command.steps) && command.steps.length>=1 && command.steps.length<=8 &&
       command.steps.every(step=>object(step) && Object.keys(step).length===2 && identifier(step.station) && TASK_ACTIONS.includes(step.action));
   }
   function validCommand(command) {
     if(!object(command)) return false;
     if(command.type==="create_transport_order") return validTransport(command);
-    if(command.type==="confirm_station_action") return Object.keys(command).length===2 && identifier(command.robotId);
+    if(command.type==="create_order") {
+      const keys=Object.keys(command);
+      return keys.every(k=>["type","robotId","destination","whenBusy","priority","deadline","metadata"].includes(k)) &&
+        identifier(command.robotId) && identifier(command.destination) &&
+        validWhenBusy(command) && validPriority(command) && validDeadline(command) && validMetadata(command);
+    }
+    if(command.type==="confirm_station_action" || command.type==="request_factsheet" || command.type==="stop_charging")
+      return Object.keys(command).length===2 && identifier(command.robotId);
+    if(command.type==="lock_path" || command.type==="lock_location") {
+      const keys=Object.keys(command);
+      return keys.every(k=>["type","targetId","locked","reason"].includes(k)) &&
+        identifier(command.targetId) && typeof command.locked==="boolean" &&
+        (!("reason" in command) || command.reason===null || typeof command.reason==="string" && command.reason.length<=256);
+    }
+    if(command.type==="set_vehicle_mode") {
+      const keys=Object.keys(command);
+      return keys.every(k=>["type","robotId","mode","reason"].includes(k)) &&
+        identifier(command.robotId) && VEHICLE_MODES.includes(command.mode) &&
+        (!("reason" in command) || command.reason===null || typeof command.reason==="string" && command.reason.length<=256);
+    }
+    if(command.type==="init_position") {
+      const keys=Object.keys(command);
+      return keys.length===7 && ["type","robotId","x","y","theta","mapId","lastNodeId"].every(k=>k in command) &&
+        identifier(command.robotId) && Number.isFinite(command.x) && Number.isFinite(command.y) && Number.isFinite(command.theta) &&
+        identifier(command.mapId) && identifier(command.lastNodeId);
+    }
     if(command.type==="set_pose") return Object.keys(command).length===4 && identifier(command.robotId) && identifier(command.point) &&
       Number.isFinite(command.theta) && Math.abs(command.theta)<=3.1416;
     if(command.type==="acknowledge_alert") return Object.keys(command).length===2 && typeof command.alertId==="string" && /^[A-Z_]{3,32}:[A-Za-z0-9_.:-]{1,160}$/.test(command.alertId);
-    const fields=command.type==="create_order"?["type","robotId","destination"]:command.type==="pause" || command.type==="resume"?["type","robotId"]:command.type==="cancel_order"?["type","orderId"]:command.type==="finish_stopped_run"?["type","runId","orderId","robotId","releaseId","sourceId"]:[];
+    if(command.type==="cancel_order") return Object.keys(command).length===2 && typeof command.orderId==="string" && /^(?:fleet|queue)-[a-f0-9]{32}$/.test(command.orderId);
+    const fields=command.type==="pause" || command.type==="resume"?["type","robotId"]:command.type==="finish_stopped_run"?["type","runId","orderId","robotId","releaseId","sourceId"]:[];
     return fields.length && Object.keys(command).length===fields.length && fields.every(k=>k==="type" || (k==="orderId" ? /^fleet-[a-f0-9]{32}$/.test(command[k]) : k==="releaseId" ? /^[a-f0-9]{32}$/.test(command[k]) : identifier(command[k])));
   }
   function validReceipt(value,id) {
@@ -65,30 +106,36 @@
       if(!origin?.startsWith("https://") || this.apiBase!==new URL("/api/v1/",origin).href) return null;
       return new URL("portal/session",this.apiBase).href;
     }
-    async portalSessionRequest(method,key) {
+    async portalSessionRequest(method,key,credentials=null) {
       const url=this.portalSessionURL();
       if(!url) throw this.failure("当前连接不支持共享门户登录","PORTAL_SESSION_UNAVAILABLE");
       const signal=root.AbortSignal?.timeout?.(15000);
       let response;
+      const headers={};
+      let body;
+      if(key) headers["X-Fleet-Key"]=key;
+      else if(credentials) { headers["Content-Type"]="application/json"; body=JSON.stringify(credentials); }
       try {
         response=await fetch(url,{method,credentials:"same-origin",mode:"same-origin",cache:"no-store",redirect:"error",
-          ...(signal?{signal}:{}),...(key?{headers:{"X-Fleet-Key":key}}:{})});
+          ...(signal?{signal}:{}),...(Object.keys(headers).length?{headers}:{}),...(body?{body}:{})});
       } catch(_) { throw this.failure("无法联系登录服务，请稍后重试","PORTAL_SESSION_UNAVAILABLE"); }
       if(!response.ok) {
-        const message=response.status===401 ? "操作密钥无效，请检查后重试" : "登录服务暂不可用，请稍后重试";
+        const message=response.status===401 ? "账号、密码或操作密钥无效，请检查后重试" : response.status===423 ? "密码错误次数过多，账号已临时锁定，请稍后再试" : "登录服务暂不可用，请稍后重试";
         throw this.failure(message,"PORTAL_SESSION_HTTP",response.status);
       }
       const value=await response.json().catch(()=>null);
+      const validRoles=["viewer","operator","maintenance","engineer","admin","automation"];
       if(!object(value) || !(value.authenticated===false && value.role===null ||
-         value.authenticated===true && ["operator","automation"].includes(value.role)) ||
+         value.authenticated===true && validRoles.includes(value.role)) ||
          method==="POST" && !value.authenticated || method==="DELETE" && value.authenticated)
         throw this.failure("登录服务返回了无法核验的状态","INVALID_PORTAL_SESSION");
-      return value.role;
+      return { role: value.role, username: value.username || null };
     }
-    setPortalRole(role, invalidate=false) {
-      const authorized=role==="operator" && this.deploymentConfirmed;
-      if(!invalidate && this.portalRole===role && this.authorized===authorized) return;
-      this.portalRole=role; this.authorized=authorized; this.keyRevision++; this.emit();
+    setPortalRole(role, invalidate=false, username=null) {
+      const portalRoles=["viewer","operator","maintenance","engineer","admin"];
+      const authorized=portalRoles.includes(role) && this.deploymentConfirmed;
+      if(!invalidate && this.portalRole===role && this.portalUsername===username && this.authorized===authorized) return;
+      this.portalRole=role; this.portalUsername=username; this.authorized=authorized; this.keyRevision++; this.emit();
     }
     async restorePortalSession() {
       if(!this.portalSessionURL() || this.key || this.portalSessionChanging || this.logoutPending) return;
@@ -97,8 +144,8 @@
       this.portalSessionReading=(async()=>{
         try {
           if(!this.deploymentConfirmed) await this.confirmDeployment();
-          const scope=this.scope, role=await this.portalSessionRequest("GET");
-          if(revision===this.keyRevision && scope===this.scope) this.setPortalRole(role);
+          const scope=this.scope, info=await this.portalSessionRequest("GET");
+          if(revision===this.keyRevision && scope===this.scope) this.setPortalRole(info.role,false,info.username);
         } catch(_) {
           if(revision===this.keyRevision) this.setPortalRole(null);
         }
@@ -132,11 +179,11 @@
       try {
         await this.confirmDeployment();
         if(this.portalSessionURL()) {
-          let role;
-          try { role=await this.portalSessionRequest("POST",key); }
+          let info;
+          try { info=await this.portalSessionRequest("POST",key); }
           catch(error) { if(![404,405].includes(error.status)) throw error; }
-          if(role) {
-            this._key=""; this.logoutPending=false; this.setPortalRole(role,true);
+          if(info?.role) {
+            this._key=""; this.logoutPending=false; this.setPortalRole(info.role,true,info.username);
             this.portalSessionChannel?.postMessage("changed");
             return;
           }
@@ -145,6 +192,19 @@
         try { await this.verifyKey(); }
         catch(error) { this.key=""; throw error; }
         this.logoutPending=false;
+      } finally { this.portalSessionChanging=false; }
+    }
+    async loginCredentials(username, password) {
+      if(!username || !password) throw this.failure("请输入账号和密码","AUTH_REQUIRED",401);
+      if(this.portalSessionChanging) throw this.failure("登录服务正在处理，请稍候","PORTAL_SESSION_BUSY");
+      this.portalSessionChanging=true;
+      try {
+        await this.confirmDeployment();
+        const info=await this.portalSessionRequest("POST",null,{username,password});
+        if(info?.role) {
+          this._key=""; this.logoutPending=false; this.setPortalRole(info.role,true,info.username);
+          this.portalSessionChannel?.postMessage("changed");
+        }
       } finally { this.portalSessionChanging=false; }
     }
     async logoutPortal() {
@@ -216,14 +276,14 @@
     emit() { this.onReceipts?.(this.receiptSnapshot()); }
     hasUnresolvedCreate(robotId) { return this.records.some(r=>!final(r.status) && creates(r.envelope.command) && (!robotId || r.envelope.command.robotId===robotId)); }
     hasUnresolved(command) { return this.records.some(r=>!final(r.status) && (creates(command) ? creates(r.envelope.command) && r.envelope.command.robotId===command.robotId : stable(r.envelope.command)===stable(command))); }
-    requireAuthorization() { if(!this.authorized || !this.key && (this.portalRole!=="operator" || !this.portalSessionURL())) throw this.failure("请先登录操作员会话","AUTH_REQUIRED",401); }
+    requireAuthorization() { if(!this.authorized || !this.key && (!PORTAL_ROLES.includes(this.portalRole) || !this.portalSessionURL())) throw this.failure("请先登录操作员会话","AUTH_REQUIRED",401); }
     hasSubmittedInTab() {
       if(this.submittedInTab?.has(this.scope)) return true;
       try { return root.sessionStorage?.getItem(TAB_ACTIVITY+this.scope)==="1"; }
       catch(_) { return false; }
     }
     async request(path, body, options={}) {
-      if(options.method!==undefined && (options.method!=="PUT" || !/^sim-scenarios\/[A-Za-z0-9_.:%-]+$/.test(path))) throw this.failure("Unsupported request method","INVALID_METHOD",422);
+      if(options.method!==undefined && (options.method!=="PUT" || !/^(?:sim-scenarios\/[A-Za-z0-9_.:%-]+|stations\/[A-Za-z0-9_.:%-]+\/occupancy)$/.test(path))) throw this.failure("Unsupported request method","INVALID_METHOD",422);
       if (options.floorplanImage || options.rasterImage) {
         const imagePath=options.floorplanImage ? /^map-workspace\/scene-floorplans\/[a-f0-9]{32}\/image\.png$/ : /^map-workspace\/rasters\/[a-f0-9]{32}\/image\.png$/;
         if (body !== undefined || options.method || !imagePath.test(path)) throw this.failure("Invalid map image path", "INVALID_PATH", 422);
@@ -369,6 +429,22 @@
       try {return await (root.navigator?.locks?.request ? root.navigator.locks.request("fleet-command:"+this.scope,run) : run());}
       finally {this.receiptOperations--;}
     }
+    async dismissNotFoundReceipt(requestId) {
+      if(!identifier(requestId)) throw this.failure("Invalid request ID","INVALID_REQUEST_ID",422,requestId);
+      const run=async()=>{
+        if(!this.load()) throw this.failure(this.storageError,"STORAGE_UNAVAILABLE");
+        const idx=this.records.findIndex(r=>r.envelope.requestId===requestId);
+        if(idx<0) return false;
+        const rec=this.records[idx];
+        if(rec.queryError?.code!=="RECEIPT_NOT_FOUND" && rec.queryError?.status!==404)
+          throw this.failure("仅可移除已向服务端核实为不存在（404）的过期本地记录","RECEIPT_STILL_ACTIVE",409,requestId);
+        this.records.splice(idx,1);
+        if(root.navigator?.locks?.request) this.save();
+        else this.emit();
+        return true;
+      };
+      return await (root.navigator?.locks?.request ? root.navigator.locks.request("fleet-command:"+this.scope,run) : run());
+    }
     async queryOrder(orderId) { this.requireAuthorization(); if(!/^fleet-[a-f0-9]{32}$/.test(orderId)) throw this.failure("Only gateway order IDs can be queried","INVALID_ORDER_ID",422);return this.request("orders/"+encodeURIComponent(orderId)); }
     async start() {
       if(!this.deploymentConfirmed) await this.confirmDeployment();
@@ -397,6 +473,9 @@
     order(value) {
       const command = { type: "create_order", robotId: value.robotId, destination: value.to };
       if (value.whenBusy) command.whenBusy = value.whenBusy;
+      if (value.priority) command.priority = value.priority;
+      if (value.deadline) command.deadline = value.deadline;
+      if (value.metadata) command.metadata = value.metadata;
       return this.command(command, value.requestId);
     }
     // A task of 1..8 station steps; without robotId openTCS picks a free vehicle.
@@ -404,6 +483,9 @@
       const command = { type: "create_transport_order", steps: value.steps.map(s => ({ station: s.station, action: s.action })) };
       if (value.robotId) command.robotId = value.robotId;
       if (value.whenBusy) command.whenBusy = value.whenBusy;
+      if (value.priority) command.priority = value.priority;
+      if (value.deadline) command.deadline = value.deadline;
+      if (value.metadata) command.metadata = value.metadata;
       return this.command(command, value.requestId);
     }
     confirmStation(robotId) { return this.command({ type: "confirm_station_action", robotId }); }
@@ -424,6 +506,26 @@
       return value;
     }
     acknowledgeAlert(alertId) { return this.command({ type: "acknowledge_alert", alertId }); }
+    lockPath(targetId, locked, reason) {
+      const cmd = { type: "lock_path", targetId, locked: Boolean(locked) };
+      if (reason) cmd.reason = reason;
+      return this.command(cmd);
+    }
+    lockLocation(targetId, locked, reason) {
+      const cmd = { type: "lock_location", targetId, locked: Boolean(locked) };
+      if (reason) cmd.reason = reason;
+      return this.command(cmd);
+    }
+    setVehicleMode(robotId, mode, reason) {
+      const cmd = { type: "set_vehicle_mode", robotId, mode };
+      if (reason) cmd.reason = reason;
+      return this.command(cmd);
+    }
+    initPosition({ robotId, x, y, theta, mapId, lastNodeId }) {
+      return this.command({ type: "init_position", robotId, x, y, theta, mapId, lastNodeId });
+    }
+    requestFactsheet(robotId) { return this.command({ type: "request_factsheet", robotId }); }
+    stopCharging(robotId) { return this.command({ type: "stop_charging", robotId }); }
     model() {
       return this.request("model");
     }

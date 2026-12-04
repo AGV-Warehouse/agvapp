@@ -23,10 +23,17 @@
   function localToISO(value) {
     if (!value) return '';
     const text = String(value).trim().replace(/\s+/, 'T');
-    if (!/^\d{4}-\d{2}-\d{2}(T\d{1,2}:\d{2})?$/.test(text)) throw Error('时间格式应为 2026-11-20 08:00。');
+    if (!/^\d{4}-\d{2}-\d{2}(T\d{1,2}:\d{2}(:\d{2})?)?$/.test(text)) throw Error('时间格式应为 2026-11-20 08:00。');
     const date = new Date(text.includes('T') ? text : text + 'T00:00');
     if (!Number.isFinite(date.getTime())) throw Error('时间范围无效，请重新选择本地日期和时间。');
     return date.toISOString();
+  }
+  function isoToLocalInput(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return '';
+    const part = n => String(n).padStart(2,'0');
+    return `${date.getFullYear()}-${part(date.getMonth()+1)}-${part(date.getDate())}T${part(date.getHours())}:${part(date.getMinutes())}`;
   }
   function isoToLocal(value) {
     if (!value) return '';
@@ -147,13 +154,29 @@
   }
   function mount(container,api,options={}) {
     let controller, destroyed=false, renderedFilters=null;
-    container.innerHTML=`<section class="server-history history-${options.kind==='events'?'events':'tasks'}"><p class="history-scope eng-only">服务端当前部署的记录，包含其他浏览器提交的记录。范围仅限当前部署。</p><form class="history-filters" data-history-form><label>搜索记录<input type="search" data-history-field="q" maxlength="200" placeholder="任务、站点或关联记录"></label><label>车辆<select data-history-field="robotId"><option value="">全部车辆</option>${(options.vehicles?.()||[]).map(id=>`<option value="${esc(id)}">${esc(id)}</option>`).join('')}</select></label>${options.kind==='events'?`<label>事件类别<select data-history-field="kind"><option value="">全部类别</option>${Object.entries(EVENT_KINDS).map(([v,label])=>`<option value="${v}">${label}</option>`).join('')}</select></label>`:`<label>任务结果<select data-history-field="outcome"><option value="">全部结果</option>${Object.entries(OUTCOMES).map(([v,label])=>`<option value="${v}">${label}</option>`).join('')}</select></label>`}<label>从<input type="text" inputmode="numeric" data-history-field="since" placeholder="2026-11-20 08:00" autocomplete="off"></label><label>到<input type="text" inputmode="numeric" data-history-field="until" placeholder="2026-11-20 18:00" autocomplete="off"></label><label>每页记录<select data-history-field="limit"><option value="20">20 条</option><option value="50">50 条</option><option value="100">100 条</option></select></label><div class="history-filter-actions"><button type="submit" class="button button-primary" data-history-query>查询</button><button type="button" class="button" data-history-reset>清除条件</button></div></form><p class="history-feedback" data-history-feedback role="status" aria-live="polite"></p><div class="history-coverage" data-history-coverage></div><ol class="history-list" data-history-list></ol><nav class="history-pagination" aria-label="历史记录分页"><button type="button" class="button" data-history-previous>上一页</button><span data-history-page></span><button type="button" class="button" data-history-next>下一页</button></nav></section>`;
+    container.innerHTML=`<section class="server-history history-${options.kind==='events'?'events':'tasks'}"><p class="history-scope eng-only">服务端当前部署的记录，包含其他浏览器提交的记录。范围仅限当前部署。</p><div class="history-presets"><button type="button" class="button button-small" data-history-preset="1h">近 1 小时</button><button type="button" class="button button-small" data-history-preset="8h">本班 8 小时</button><button type="button" class="button button-small" data-history-preset="24h">近 24 小时</button><button type="button" class="button button-small" data-history-preset="7d">近 7 天</button></div><form class="history-filters" data-history-form><label>搜索记录<input type="search" data-history-field="q" maxlength="200" placeholder="任务、站点或关联记录"></label><label>车辆<select data-history-field="robotId"><option value="">全部车辆</option>${(options.vehicles?.()||[]).map(id=>`<option value="${esc(id)}">${esc(id)}</option>`).join('')}</select></label>${options.kind==='events'?`<label>事件类别<select data-history-field="kind"><option value="">全部类别</option>${Object.entries(EVENT_KINDS).map(([v,label])=>`<option value="${v}">${label}</option>`).join('')}</select></label>`:`<label>任务结果<select data-history-field="outcome"><option value="">全部结果</option>${Object.entries(OUTCOMES).map(([v,label])=>`<option value="${v}">${label}</option>`).join('')}</select></label>`}<label>从<input type="datetime-local" data-history-field="since" autocomplete="off"></label><label>到<input type="datetime-local" data-history-field="until" autocomplete="off"></label><label>每页记录<select data-history-field="limit"><option value="20">20 条</option><option value="50">50 条</option><option value="100">100 条</option></select></label><div class="history-filter-actions"><button type="submit" class="button button-primary" data-history-query>查询</button><button type="button" class="button" data-history-reset>清除条件</button><a class="button" data-history-export download href="#">导出 CSV</a></div></form><p class="history-feedback" data-history-feedback role="status" aria-live="polite"></p><div class="history-coverage" data-history-coverage></div><ol class="history-list" data-history-list></ol><nav class="history-pagination" aria-label="历史记录分页"><button type="button" class="button" data-history-previous>上一页</button><span data-history-page></span><button type="button" class="button" data-history-next>下一页</button></nav></section>`;
     const node = selector => container.querySelector(selector);
     const fields=Object.fromEntries(['q','robotId','outcome','kind','since','until','limit'].map(k=>[k,node(`[data-history-field="${k}"]`)]));
+    function exportHref(filters) {
+      const base = String(api.apiBase || '/api/v1/').replace(/\/?$/, '/');
+      const params = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters || {})) {
+        if (v !== '' && k !== 'limit' && (k !== 'kind' || controller.kind === 'events') && (k !== 'outcome' || controller.kind === 'tasks')) {
+          params.set(k, String(v));
+        }
+      }
+      const qs = params.toString();
+      return `${base}history/${controller.kind}/export.csv${qs ? '?' + qs : ''}`;
+    }
     function render(state) {
       if (destroyed) return;
       const filterKey=JSON.stringify(state.filters);
-      if (renderedFilters!==filterKey) { for (const [field,input] of Object.entries(fields)) if(input)input.value=['since','until'].includes(field)?isoToLocal(state.filters[field]):String(state.filters[field]);renderedFilters=filterKey; }
+      if (renderedFilters!==filterKey) { for (const [field,input] of Object.entries(fields)) if(input)input.value=['since','until'].includes(field)?isoToLocalInput(state.filters[field]):String(state.filters[field]);renderedFilters=filterKey; }
+      const exportLink = node('[data-history-export]');
+      if (exportLink) {
+        exportLink.setAttribute('href', exportHref(state.filters));
+        exportLink.setAttribute('aria-disabled', state.authorized ? 'false' : 'true');
+      }
       const vehicleSelect=fields.robotId;
       if (vehicleSelect?.tagName==='SELECT') {
         const current=state.filters.robotId||'', ids=[...new Set([...(options.vehicles?.()||[]),...(current?[current]:[])])], key=ids.join('|');
@@ -175,6 +198,20 @@
       try { for(const [key,input] of Object.entries(fields))if(input)filters[key]=['since','until'].includes(key)?localToISO(input.value):input.value;void controller.submit(filters); }
       catch (error) {controller.revision++;controller.clear();controller.state.error=error.message;controller.emit();}
     }
+    node('[data-history-export]')?.addEventListener('click', e => {
+      if (e.currentTarget.getAttribute('aria-disabled') === 'true') e.preventDefault();
+    });
+    container.querySelectorAll?.('[data-history-preset]')?.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const spans = { '1h': 3600e3, '8h': 8 * 3600e3, '24h': 24 * 3600e3, '7d': 7 * 86400e3 };
+        const span = spans[btn.dataset.historyPreset];
+        if (!span) return;
+        const now = Date.now();
+        if (fields.since) fields.since.value = isoToLocalInput(new Date(now - span).toISOString());
+        if (fields.until) fields.until.value = isoToLocalInput(new Date(now).toISOString());
+        if (controller.state.authorized) submit();
+      });
+    });
     const list=node('[data-history-list]');
     const onListClick=event=>{
       controller.authorizationChanged(false);

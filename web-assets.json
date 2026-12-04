@@ -1,6 +1,8 @@
 [
   "app.js",
+  "call.html",
   "command-receipts.js",
+  "direct.html",
   "editor.css",
   "editor.html",
   "editor.js",
@@ -20,6 +22,14 @@
   "scenario-ui.js",
   "scene-builder.html",
   "simulation-run-ui.js",
+  "src/core/module-registry.js",
+  "src/pages/call/call-ui.js",
+  "src/pages/direct/bridge.js",
+  "src/pages/direct/direct-app.js",
+  "src/pages/direct/direct.css",
+  "src/pages/direct/map.js",
+  "src/pages/events/analytics-ui.js",
+  "src/pages/events/fleet-replay-ui.js",
   "src/pages/maps/scene-builder/canvas.js",
   "src/pages/maps/scene-builder/clearance-ui.js",
   "src/pages/maps/scene-builder/controller.js",
@@ -49,6 +59,7 @@
   "src/shell/operator-view.js",
   "styles.css",
   "sw.js",
+  "vendor/roslib.min.js",
   "vendor/three-0.158.0.min.js",
   "web-assets.json"
 ]

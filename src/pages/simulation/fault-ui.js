@@ -104,7 +104,12 @@
   }
 
   function view(state, options) {
-    if (!state) return `<p>${escapeHTML(options.error || '正在读取故障状态…')}</p>`;
+    if (!state) {
+      if (options.authorized === false) {
+        return '<p class="fault-warning">请先登录操作员会话，再查看或注入仿真故障。</p>';
+      }
+      return `<p>${escapeHTML(options.error || '正在读取故障状态…')}</p>`;
+    }
     const cards = state.robots.map((robot) => robotCard(robot, options.canWrite)).join('');
     const workerNote = state.workerError
       ? '<p class="fault-warning">仿真当前未返回车辆状态；显示的是已提交请求，车辆是否执行未知。</p>'
@@ -143,7 +148,7 @@
       if (destroyed) return;
       container.hidden = unsupported;
       options.onSupportChange?.(!unsupported);
-      const markup = view(state, { error, canWrite: canWrite() });
+      const markup = view(state, { error, canWrite: canWrite(), authorized: !!api.authorized });
       if (markup === lastMarkup) return;
       // Never wipe a battery value the operator is typing because a poll arrived.
       const active = root.document?.activeElement;
@@ -153,15 +158,22 @@
     }
 
     async function refresh({ fromPoll = false } = {}) {
-      if (destroyed || !api.authorized) return;
+      if (destroyed) return;
+      if (!api.authorized) {
+        state = null;
+        error = '';
+        render({ fromPoll });
+        return;
+      }
       try {
         state = await api.request('sim/faults');
         unsupported = false;
         if (!busy) error = '';
       } catch (e) {
-        if (e.code === 'SIM_FAULT_SCOPE') {
+        if (['SIM_FAULT_SCOPE', 'SIM_PUBLISH_DISABLED'].includes(e.code)) {
           unsupported = true;
           state = null;
+          schedule();
         } else {
           error = MESSAGES[e.code] || '故障状态尚未读取，请稍后刷新。';
         }
@@ -186,7 +198,7 @@
 
     function schedule() {
       if (timer !== null) root.clearInterval(timer);
-      timer = visible && !destroyed ? root.setInterval(() => refresh({ fromPoll: true }), POLL_MS) : null;
+      timer = visible && !destroyed && !unsupported ? root.setInterval(() => refresh({ fromPoll: true }), POLL_MS) : null;
     }
 
     container.addEventListener('click', (event) => {

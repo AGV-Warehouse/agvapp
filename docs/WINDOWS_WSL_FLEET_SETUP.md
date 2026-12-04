@@ -1,23 +1,37 @@
-# Run the fleet stack on a Windows PC (WSL2) for a live robot test
+# Run the fleet stack on Windows or Ubuntu for a live robot test
 
 This guide covers running the Fleetserver stack (portal, gateway, openTCS 7.5 and
-the MQTT broker) on a Windows PC that is wired into the robot's network, so the
-fleet portal can be tested against the real robot. The full deployment reference
-is `Fleetserver/fleet_integration/HEADLESS.zh-CN.md`. This guide covers only the
-Windows-specific parts.
+the MQTT broker) on a Windows PC or Ubuntu host that is wired into the robot's
+network, so the fleet portal (or the isolated ROS-direct debug page) can be tested
+against a real robot. The full deployment reference is
+`Fleetserver/fleet_integration/HEADLESS.zh-CN.md`.
 
-Nothing in these steps enables a vehicle or moves the robot. openTCS starts with
-an empty model, and the robot bridge stays `commissioned: false`.
+Nothing in these steps enables a vehicle or moves the robot by itself. openTCS
+starts with an empty model, and the robot bridge stays `commissioned: false`.
 
-## What the PC needs
+## Quickest Start: Cross-Platform Match-Server Launcher
 
-- Windows 11 22H2 or newer (for WSL mirrored networking; for Windows 10 see the end of this guide).
+If Docker Desktop (Windows) or Docker Engine (Ubuntu) is installed and both
+`Fleetserver/` and `agvapp/` sit side by side:
+
+- **Windows**: double-click or run `Fleetserver\start-server.bat` (or `.\start-server.ps1`).
+  Pass `--hub-publish` (and `--allow-real-publish` for real robot debugging) to enable
+  one-click Hub draft publishing from `editor.html`.
+- **Ubuntu**: run `./start-server.sh` inside `Fleetserver/`.
+
+The launcher automatically detects your LAN IP, runs `tools/package_web.py ../agvapp`
+to bundle `agvapp`, runs `fleet_integration/prepare-headless.py`, starts Docker Compose,
+waits for health readiness, and opens the Web Client (`https://<host>/`).
+
+## What the PC needs (WSL2 / Docker Host)
+
+- Windows 11 22H2 or newer with Docker Desktop (or WSL2 Ubuntu for native Docker Engine; for Windows 10 WSL see the end of this guide).
 - About 10 GB free on C: and 4 GB of RAM to spare. openTCS is Java, so it is the heaviest part.
 - Ethernet on the robot's LAN, with an address on **192.168.1.x**, the same subnet as the Jetson.
 - Inbound TCP **8883** reachable from the robot (MQTT/TLS) and **443** reachable from the
   browsers that open the portal.
 
-The Fleetserver scripts refuse to run directly on Windows; they run inside WSL2.
+If you prefer running inside WSL2 Ubuntu instead of Docker Desktop on Windows:
 
 ## 1. Confirm the PC is on the robot's network
 
@@ -142,22 +156,31 @@ These steps happen on the Jetson. They are summarised here; the full procedure i
 in `Fleetserver/fleet_integration/README.md` ("Robot: build and commission
 separately") and `linorobot-new` TESTING.md §26–29.
 
-1. Build the pinned `vda5050_core` and `linorobot2_fleet_bridge` from the
-   `linorobot-new` branch that merges main into develop.
+1. Build the pinned `vda5050_core` and `linorobot2_fleet_bridge` (and optionally
+   `linorobot2_direct_control` / `linorobot2_bench_inputs` if needed for isolated
+   UNSAFE bench debugging) from the aligned `linorobot-new` `develop` branch.
 2. Copy `ca.crt` to the Jetson. Write a robot config from `bridge.yaml` with
    `mqtt_broker: ssl://<PC-IP>:8883`, `serial_number: AGV-01` and the measured
    `physical_height_m`. Set `FLEET_MQTT_USERNAME=AGV-01`, `FLEET_MQTT_PASSWORD`
    (from `.env`) and `FLEET_MQTT_CA`.
 3. Stop the autostart navigation (`sudo systemctl stop agv-navigation`). The fleet
    launch runs its own Nav2, and two must never run together. Keep `agv-bringup`
-   running and launch with `start_hardware:=false`.
-4. In the portal's map editor, import the robot's saved map, then draw points, straight
-   paths and the AGV-01 vehicle, and publish the model to openTCS.
+   running and launch with `start_hardware:=false` (pass `use_object_boxes:=false`
+   in isolated SIM).
+4. In `editor.html`, import the robot's saved map YAML + PGM/PNG, draw points,
+   straight paths, and NOP stations, enter the vehicle IDs (`AGV-01`), then either:
+   - click **导出含车辆的 openTCS JSON** to download a vehicle-ready model JSON, or
+   - save the draft and click **发布草稿到 openTCS** (`POST /api/v1/hub/publish-map-draft`,
+     when the server was launched with `--hub-publish` / `--allow-real-publish`).
+   - For isolated UNSAFE ROS-direct bench debugging **only** when `linorobot2_fleet_bridge`
+     is stopped, open `direct.html` (rosbridge `ws://<robot>:9090`) and launch
+     `linorobot2_direct_control` (or `linorobot2_bench_inputs` with
+     `--i-confirm-wheels-up-bench-test` on a jacked-up wheels-up bench). See
+     `linorobot-new/CONTROL_MODES.md`.
 
-The robot will connect, report its position and accept orders, but **it will not
-drive**. The bridge allows motion only when `/battery_state` and
-`/fleet/safety_state` are fresh. Nothing on the robot publishes either yet, and the
-safety state must come from a real e-stop source, not a placeholder.
+The robot will connect, report its position and accept orders in `SAFE_SUPERVISED`
+mode, and **will not drive** unless `/battery_state` and `/fleet/safety_state` are fresh
+(safety state must come from a real e-stop source, not a fake publisher, on any floor test).
 
 ## Windows 10 (no mirrored networking)
 
