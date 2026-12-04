@@ -5,268 +5,164 @@
     <meta name="portal-release" content="__PORTAL_RELEASE__" />
     <script src="portal-update.js"></script><script src="portal-i18n-en.js"></script><script src="portal-i18n.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#121826" />
-    <title>AGV 车队 · 单机直连与遥控模式</title>
+    <meta name="theme-color" content="#1e293b" />
+    <title>AGV 车队 · 单机直连遥控</title>
     <link rel="icon" href="icon.svg" />
     <link rel="stylesheet" href="src/pages/direct/direct.css" />
   </head>
   <body>
-    <div class="direct-safety-banner" role="alert">
-      <div class="direct-safety-text">
-        <span class="direct-safety-badge">UNSAFE_DIRECT · 直连非受控</span>
-        <span>单机直连与遥控模式（rosbridge :9090）：绕过 openTCS 交通锁与安全门禁，请先停止车端 <code>fleet_bridge</code>，切勿与车队调度同时运行。</span>
+    <header class="direct-topbar">
+      <div class="topbar-brand">
+        <span class="unsafe-pill" title="UNSAFE_DIRECT">UNSAFE_DIRECT</span>
+        <div class="brand-titles">
+          <h1>AGV 单机直连遥控</h1>
+          <p class="safety-note">绕过 openTCS 调度，使用前请先停止车端调度桥</p>
+        </div>
       </div>
-      <div class="direct-nav-actions">
+
+      <form id="directConnectForm" class="connect-form" aria-label="连接小车 rosbridge">
+        <input
+          id="directWsUrl"
+          type="text"
+          value="ws://192.168.1.171:9090"
+          placeholder="输入小车 IP 或 ws://192.168.1.171:9090"
+          aria-label="小车 IP 或 rosbridge 地址"
+          spellcheck="false"
+        />
+        <button id="directConnectBtn" class="btn btn-primary" type="submit">连接实车</button>
+        <button id="directDisconnectBtn" class="btn btn-quiet" type="button" hidden>断开连接</button>
+        <button id="directMockBtn" class="btn btn-secondary" type="button">离线演练</button>
+      </form>
+
+      <div class="header-right">
         <span id="portalUpdateSlot" class="portal-update-slot"></span>
-        <a class="direct-back-link" href="./#/fleet">返回正式车队门户</a>
+        <span id="connectionPill" class="conn-pill state-idle">未连接</span>
+        <a class="btn btn-link" href="./#/fleet">返回车队门户</a>
       </div>
+    </header>
+
+    <div id="directHttpsWarn" class="https-warn" role="alert" hidden>
+      当前网页通过 HTTPS 打开，浏览器会拦截明文 ws:// 连接；实车直连调试请改用局域网 HTTP 地址打开本页（或为车端配置 wss://）。
     </div>
 
-    <div class="direct-connect-bar">
-      <label class="direct-ws-label" for="directWsUrl">
-        <span>rosbridge WebSocket 地址</span>
-        <input id="directWsUrl" type="text" value="ws://192.168.1.171:9090" placeholder="ws://192.168.1.171:9090" spellcheck="false" />
-      </label>
-      <div class="direct-connect-buttons">
-        <button id="directConnectBtn" class="primary-button" type="button">连接实车</button>
-        <button id="directMockBtn" class="secondary-button" type="button">离线模拟演示</button>
-      </div>
-    </div>
-    <p id="directHttpsWarn" class="direct-https-warn" hidden>
-      提示：当前页面通过 HTTPS 打开，浏览器会拦截明文 <code>ws://</code> 连接；实车直连请改用局域网 HTTP 地址打开本页（或为车端配置 <code>wss://</code>）。
-    </p>
-
-    <div class="app-shell">
-      <aside class="sidebar" aria-label="Fleet navigation">
-        <div class="brand-block">
-          <div class="brand-mark" aria-hidden="true">A</div>
-          <div>
-            <p class="eyebrow">Warehouse ROS Fleet</p>
-            <h1>AGV 直连调试</h1>
+    <main class="direct-main">
+      <section class="direct-map-stage" aria-label="小车实时地图">
+        <div class="map-header">
+          <div class="map-title-group">
+            <h2>实时占据栅格地图</h2>
+            <span id="directGesturePill" class="gesture-pill" hidden></span>
+          </div>
+          <div class="map-legend" aria-label="图例">
+            <span><i class="swatch robot"></i>小车位置</span>
+            <span><i class="swatch path"></i>规划路径</span>
+            <span><i class="swatch wall"></i>墙体</span>
+            <span><i class="swatch object"></i>障碍物</span>
+            <span><i class="swatch speck"></i>噪点</span>
           </div>
         </div>
 
-        <section class="summary-grid mock-only" aria-label="Fleet summary">
-          <div>
-            <span id="onlineCount">0</span>
-            <p>Online</p>
-          </div>
-          <div>
-            <span id="movingCount">0</span>
-            <p>Moving</p>
-          </div>
-          <div>
-            <span id="alertsCount">0</span>
-            <p>Alerts</p>
-          </div>
-        </section>
+        <div class="direct-map-viewport" id="warehouseMap">
+          <canvas id="mapCanvas" aria-label="小车地图画布" hidden></canvas>
 
-        <div class="sidebar-actions mock-only">
-          <button id="estopButton" class="danger-button" type="button" title="Emergency stop all robots">
-            <span aria-hidden="true">&#9632;</span>
-            <span>E-Stop All</span>
-          </button>
-          <button id="resumeButton" class="secondary-button" type="button" title="Resume mock fleet">
-            <span aria-hidden="true">&#9654;</span>
-            <span>Resume Fleet</span>
-          </button>
+          <div id="directOnboarding" class="map-onboarding">
+            <div class="onboarding-card">
+              <span class="unsafe-pill-soft">单机直连与离线演练控制台</span>
+              <h3>三步开始控制单台 AGV 小车</h3>
+              <ol class="onboarding-steps">
+                <li><strong>先停调度桥：</strong>确认车端已停止 <code>fleet_bridge</code>，切勿与 openTCS 车队调度同时运行。</li>
+                <li><strong>连实车或演练：</strong>上方输入小车 IP（如 <code>192.168.1.171</code>）点「连接实车」，或直接点下方「进入离线演练」体验交互。</li>
+                <li><strong>校准并遥控：</strong>地图加载后，可用右上角「设定位姿」固定小车初始朝向，或「点图导航」、按住方向键点动行驶。</li>
+              </ol>
+              <div class="onboarding-actions">
+                <button id="directStartMockBtn" class="btn btn-primary" type="button">进入离线演练（无需实车即可体验）</button>
+                <button id="directFocusConnectBtn" class="btn btn-secondary" type="button">填写小车 IP 连接</button>
+              </div>
+            </div>
+          </div>
         </div>
+      </section>
 
-        <section class="robot-list-wrap mock-only">
-          <div class="section-title">
-            <h2>Robots</h2>
-            <span id="fleetMode">Mock ROS</span>
+      <aside class="direct-controls" aria-label="直连控制面板">
+        <section class="direct-card direct-jog-card">
+          <div class="card-head">
+            <h3>点动遥控与急停</h3>
+            <span class="topic-tag">/cmd_vel</span>
           </div>
-          <div id="robotList" class="robot-list" aria-label="Robot list"></div>
+          <button id="estopReal" class="btn btn-danger wide-btn" type="button">急停 — 立即停车并取消导航</button>
+          <div class="jog-pad" id="jogPad" aria-label="点动方向盘">
+            <button data-jog="forward" title="按住前进 (W / ↑)" type="button">前进<small>W</small></button>
+            <button data-jog="left" title="按住左转 (A / ←)" type="button">左转<small>A</small></button>
+            <button data-jog="stop" class="jog-stop" title="停止 (空格)" type="button">停止</button>
+            <button data-jog="right" title="按住右转 (D / →)" type="button">右转<small>D</small></button>
+            <button data-jog="backward" title="按住后退 (S / ↓)" type="button">后退<small>S</small></button>
+          </div>
+          <p class="card-hint">按住行走、松手即停（支持键盘 W A S D / 方向键，空格键急停 · 0.1 m/s, 0.3 rad/s）</p>
         </section>
 
-        <footer class="sidebar-footer">
-          <p class="eyebrow">Control Mode</p>
-          <p>linorobot2_direct_control (rosbridge :9090)</p>
-        </footer>
-      </aside>
-
-      <main class="workspace">
-        <header class="topbar">
-          <div>
-            <p class="eyebrow">Direct rosbridge control room</p>
-            <h2 id="selectedRobotName">Robot</h2>
-            <p id="rosUrlLabel" class="ros-url real-only"></p>
+        <section class="direct-card">
+          <div class="card-head">
+            <h3>地图定位与导航</h3>
+            <span class="topic-tag">点击并拖动</span>
           </div>
-          <div class="connection-pill" id="connectionPill">
-            <span></span>
-            ROS bridge standby
+          <div class="action-pair">
+            <button id="armSetPose" class="mode-btn" type="button">
+              <strong>设定位姿</strong>
+              <small>校准地图位置</small>
+            </button>
+            <button id="armSendGoal" class="mode-btn" type="button">
+              <strong>点图导航</strong>
+              <small>拖动设目标朝向</small>
+            </button>
           </div>
-        </header>
-
-        <section class="map-section" aria-label="Warehouse map">
-          <div class="map-toolbar">
-            <div class="mock-only">
-              <h3>Single Room Map</h3>
-              <p>Temporary layout until a live rosbridge connection is opened.</p>
-            </div>
-            <div class="real-only">
-              <h3>Warehouse Map</h3>
-              <p>Live occupancy grid from /map.</p>
-            </div>
-            <div class="map-legend mock-only" aria-label="Map legend">
-              <span><i class="legend-robot"></i>Robot</span>
-              <span><i class="legend-point"></i>Point</span>
-              <span><i class="legend-zone"></i>Zone</span>
-            </div>
-            <div class="map-legend real-only" aria-label="Map legend">
-              <span><i class="legend-robot"></i>Robot position</span>
-              <span><i class="legend-path"></i>Planned path</span>
-              <span><i class="legend-wall"></i>Wall</span>
-              <span><i class="legend-object"></i>Object (robot avoids)</span>
-              <span><i class="legend-speck"></i>Speck</span>
-            </div>
-          </div>
-
-          <div class="warehouse-map" id="warehouseMap">
-            <div class="mock-only">
-              <div class="zone receiving">Receiving</div>
-              <div class="zone storage">Storage</div>
-              <div class="zone packing">Packing</div>
-              <div class="dock dock-a">Dock A</div>
-              <div class="dock dock-b">Dock B</div>
-              <div class="charging">Charging</div>
-              <div id="mapPoints"></div>
-              <div id="robotMarkers"></div>
-            </div>
-            <canvas id="mapCanvas" class="real-only" aria-label="Live occupancy grid map"></canvas>
-          </div>
+          <button id="cancelGoalButton" class="btn btn-secondary wide-btn" type="button">取消当前导航</button>
+          <p id="mapActionHint" class="card-hint">请先连接实车或启动离线演练。</p>
+          <p id="navStatus" class="nav-status" aria-live="polite"></p>
         </section>
 
-        <section class="control-grid">
-          <section class="panel status-panel">
-            <div class="section-title">
-              <h3>Status</h3>
-              <span id="robotState">Idle</span>
+        <section class="direct-card">
+          <div class="card-head">
+            <h3>小车实时状态</h3>
+            <span id="robotState" class="state-chip">未连接</span>
+          </div>
+          <dl class="status-grid">
+            <div>
+              <dt>当前坐标</dt>
+              <dd id="locationValue">--</dd>
             </div>
-            <dl class="status-list">
-              <div class="mock-only">
-                <dt>Battery</dt>
-                <dd id="batteryValue">--</dd>
-              </div>
-              <div>
-                <dt>Location</dt>
-                <dd id="locationValue">--</dd>
-              </div>
-              <div class="mock-only">
-                <dt>Task</dt>
-                <dd id="taskValue">--</dd>
-              </div>
-              <div class="real-only">
-                <dt>Heading</dt>
-                <dd id="headingValue">--</dd>
-              </div>
-              <div class="mock-only">
-                <dt>Velocity</dt>
-                <dd id="velocityValue">--</dd>
-              </div>
-              <div class="mock-only">
-                <dt>ROS Topic</dt>
-                <dd>/agv/cmd_vel</dd>
-              </div>
-              <div class="real-only">
-                <dt>ROS Topic</dt>
-                <dd>/amcl_pose</dd>
-              </div>
-            </dl>
-          </section>
+            <div>
+              <dt>车头朝向</dt>
+              <dd id="headingValue">--</dd>
+            </div>
+            <div class="span-2">
+              <dt>连接来源</dt>
+              <dd id="rosUrlLabel">未建立连接</dd>
+            </div>
+          </dl>
+        </section>
 
-          <section class="panel mock-only">
-            <div class="section-title">
-              <h3>Point To Point</h3>
-              <span>Navigate</span>
-            </div>
-            <form id="navigateForm" class="navigate-form">
-              <label>
-                From
-                <select id="fromPoint"></select>
-              </label>
-              <label>
-                To
-                <select id="toPoint"></select>
-              </label>
-              <button class="primary-button" type="submit">
-                <span aria-hidden="true">&rarr;</span>
-                <span>Send Robot</span>
-              </button>
-            </form>
-          </section>
-
-          <section class="panel manual-panel mock-only">
-            <div class="section-title">
-              <h3>Manual</h3>
-              <span>/cmd_vel</span>
-            </div>
-            <div class="manual-pad" aria-label="Manual robot commands">
-              <button data-command="forward" title="Forward">&uarr;</button>
-              <button data-command="left" title="Turn left">&larr;</button>
-              <button data-command="stop" class="stop-command" title="Stop">&#9632;</button>
-              <button data-command="right" title="Turn right">&rarr;</button>
-              <button data-command="backward" title="Reverse">&darr;</button>
-            </div>
-          </section>
-
-          <section class="panel real-only">
-            <div class="section-title">
-              <h3>Map Actions</h3>
-              <span>tap + drag</span>
-            </div>
-            <div class="map-actions">
-              <button id="armSetPose" class="mode-button" type="button">
-                Set Pose
-                <small>fix localization</small>
-              </button>
-              <button id="armSendGoal" class="mode-button" type="button">
-                Send Goal
-                <small>drive there</small>
-              </button>
-            </div>
-            <button id="cancelGoalButton" class="secondary-button wide" type="button">Cancel Goal</button>
-            <p id="mapActionHint" class="hint">Pick an action, then tap the map and drag to aim.</p>
-            <p id="navStatus" class="hint nav-status" aria-live="polite"></p>
-          </section>
-
-          <section class="panel manual-panel real-only">
-            <div class="section-title">
-              <h3>Manual Jog</h3>
-              <span>/cmd_vel</span>
-            </div>
-            <div class="manual-pad" id="jogPad" aria-label="Manual jog controls">
-              <button data-jog="forward" title="Forward">&uarr;</button>
-              <button data-jog="left" title="Turn left">&larr;</button>
-              <button data-jog="stop" class="stop-command" title="Stop">&#9632;</button>
-              <button data-jog="right" title="Turn right">&rarr;</button>
-              <button data-jog="backward" title="Reverse">&darr;</button>
-            </div>
-            <p class="hint">Hold to drive &middot; release stops instantly &middot; 0.1 m/s, 0.3 rad/s</p>
-            <button id="estopReal" class="danger-button wide" type="button">E-Stop &mdash; stop &amp; cancel</button>
-          </section>
-
-          <section class="panel real-only">
-            <div class="section-title">
-              <h3>Map Detection</h3>
-              <span id="detectionSummary">--</span>
-            </div>
+        <details class="direct-card direct-collapse">
+          <summary>
+            <span>高级：地图障碍物框检测参数</span>
+            <span id="detectionSummary" class="collapse-meta">--</span>
+          </summary>
+          <div class="collapse-body">
             <div id="detectionControls" class="detect-controls"></div>
-            <button id="detectionReset" class="secondary-button wide" type="button">Reset to defaults</button>
-            <p class="hint">Display only &mdash; navigation still uses the raw map. Saved in this browser.</p>
-          </section>
+            <button id="detectionReset" class="btn btn-secondary wide-btn" type="button">恢复默认参数</button>
+            <p class="card-hint">参数仅保存在当前浏览器；用于调节激光栅格墙体与障碍物的可视化框选。</p>
+          </div>
+        </details>
 
-          <section class="panel log-panel">
-            <div class="section-title">
-              <h3>Comms</h3>
-              <span id="logPanelMode">Mock bridge</span>
-            </div>
-            <ol id="commsLog" class="comms-log" aria-label="Communication log"></ol>
-          </section>
-        </section>
-      </main>
-    </div>
+        <details class="direct-card direct-collapse" open>
+          <summary>
+            <span>通信指令日志</span>
+            <span id="logPanelMode" class="collapse-meta">待机</span>
+          </summary>
+          <div class="collapse-body">
+            <ol id="commsLog" class="comms-log" aria-label="通信指令日志"></ol>
+          </div>
+        </details>
+      </aside>
+    </main>
 
     <script src="vendor/roslib.min.js"></script>
     <script src="src/pages/direct/map.js"></script>

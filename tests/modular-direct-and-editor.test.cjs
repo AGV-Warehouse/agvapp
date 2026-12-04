@@ -132,3 +132,14 @@ test("FleetAPI.dismissNotFoundReceipt removes only server-verified 404 receipts 
   assert.equal(removed, true);
   assert.equal(api.receiptSnapshot().records.some((r) => r.envelope.requestId === "missing-404"), false);
 });
+
+test("direct console helpers normalize IP/URL inputs and localize navigation status notes", () => {
+  const { normalizeRosUrl, translateOverlayNote } = require(path.join(ROOT, "src", "pages", "direct", "direct-app.js"));
+  assert.equal(normalizeRosUrl(""), "");
+  assert.equal(normalizeRosUrl(" mock "), "mock");
+  assert.equal(normalizeRosUrl("192.168.1.171"), "ws://192.168.1.171:9090");
+  assert.equal(normalizeRosUrl("192.168.1.171:9090"), "ws://192.168.1.171:9090");
+  assert.equal(normalizeRosUrl("wss://agv.local:9443"), "wss://agv.local:9443");
+  assert.match(translateOverlayNote("No path after 5 s: stalled"), /已等待 5 秒仍未生成路径/);
+  assert.equal(translateOverlayNote("Arriving..."), "即将到达目标点…");
+});

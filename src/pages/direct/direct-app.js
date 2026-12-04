@@ -1,779 +1,642 @@
-const points = [
-  { id: "A", name: "Receiving A", x: 14, y: 24 },
-  { id: "B", name: "Storage B", x: 42, y: 28 },
-  { id: "C", name: "Storage C", x: 58, y: 62 },
-  { id: "D", name: "Packing D", x: 82, y: 30 },
-  { id: "E", name: "Dock A", x: 14, y: 84 },
-  { id: "F", name: "Dock B", x: 86, y: 84 },
-  { id: "G", name: "Charge", x: 49, y: 84 },
-];
+/* Single-robot UNSAFE_DIRECT rosbridge control console.
+ * Physically separate from index.html (SAFE_SUPERVISED) and intended only when
+ * on-robot fleet_bridge / openTCS is stopped.
+ */
+(function (root) {
+  "use strict";
 
-const robots = Array.from({ length: 10 }, (_, index) => {
-  const point = points[index % points.length];
-  return {
-    id: `AGV-${String(index + 1).padStart(2, "0")}`,
-    name: `AGV-${String(index + 1).padStart(2, "0")}`,
-    status: index === 6 ? "alert" : index % 3 === 0 ? "moving" : "idle",
-    battery: Math.max(24, 94 - index * 6),
-    x: Math.min(92, point.x + (index % 2 === 0 ? 3 : -3)),
-    y: Math.min(90, point.y + (index % 2 === 0 ? 2 : -2)),
-    task: index % 3 === 0 ? "Route check" : "Waiting",
-    velocity: index % 3 === 0 ? 0.6 : 0,
-    location: point.name,
-  };
-});
-
-let selectedRobotId = robots[0].id;
-let fleetStopped = false;
-
-const els = {
-  alertsCount: document.querySelector("#alertsCount"),
-  armSendGoal: document.querySelector("#armSendGoal"),
-  armSetPose: document.querySelector("#armSetPose"),
-  batteryValue: document.querySelector("#batteryValue"),
-  cancelGoalButton: document.querySelector("#cancelGoalButton"),
-  commsLog: document.querySelector("#commsLog"),
-  detectionControls: document.querySelector("#detectionControls"),
-  detectionReset: document.querySelector("#detectionReset"),
-  detectionSummary: document.querySelector("#detectionSummary"),
-  connectionPill: document.querySelector("#connectionPill"),
-  estopButton: document.querySelector("#estopButton"),
-  estopReal: document.querySelector("#estopReal"),
-  jogPad: document.querySelector("#jogPad"),
-  mapActionHint: document.querySelector("#mapActionHint"),
-  navStatus: document.querySelector("#navStatus"),
-  fleetMode: document.querySelector("#fleetMode"),
-  fromPoint: document.querySelector("#fromPoint"),
-  headingValue: document.querySelector("#headingValue"),
-  locationValue: document.querySelector("#locationValue"),
-  logPanelMode: document.querySelector("#logPanelMode"),
-  mapCanvas: document.querySelector("#mapCanvas"),
-  mapPoints: document.querySelector("#mapPoints"),
-  movingCount: document.querySelector("#movingCount"),
-  navigateForm: document.querySelector("#navigateForm"),
-  onlineCount: document.querySelector("#onlineCount"),
-  resumeButton: document.querySelector("#resumeButton"),
-  robotList: document.querySelector("#robotList"),
-  robotMarkers: document.querySelector("#robotMarkers"),
-  robotState: document.querySelector("#robotState"),
-  rosUrlLabel: document.querySelector("#rosUrlLabel"),
-  selectedRobotName: document.querySelector("#selectedRobotName"),
-  taskValue: document.querySelector("#taskValue"),
-  toPoint: document.querySelector("#toPoint"),
-  velocityValue: document.querySelector("#velocityValue"),
-};
-
-function selectedRobot() {
-  return robots.find((robot) => robot.id === selectedRobotId);
-}
-
-function statusLabel(status) {
-  if (status === "alert") return "Alert";
-  if (status === "moving") return "Moving";
-  return "Idle";
-}
-
-function renderPointOptions() {
-  const options = points
-    .map((point) => `<option value="${point.id}">${point.name}</option>`)
-    .join("");
-  els.fromPoint.innerHTML = options;
-  els.toPoint.innerHTML = options;
-  els.toPoint.value = "D";
-}
-
-function renderMapPoints() {
-  els.mapPoints.innerHTML = points
-    .map(
-      (point) =>
-        `<div class="map-point" style="left:${point.x}%;top:${point.y}%" title="${point.name}">${point.id}</div>`,
-    )
-    .join("");
-}
-
-function renderRobotList() {
-  els.robotList.innerHTML = robots
-    .map(
-      (robot) => `
-        <button class="robot-row ${robot.id === selectedRobotId ? "active" : ""}" data-robot-id="${robot.id}" type="button">
-          <span>
-            <strong>${robot.name}</strong>
-            <small>${robot.location} &middot; ${robot.battery}%</small>
-          </span>
-          <span class="status-badge status-${robot.status}">${statusLabel(robot.status)}</span>
-        </button>
-      `,
-    )
-    .join("");
-}
-
-function renderRobotMarkers() {
-  els.robotMarkers.innerHTML = robots
-    .map(
-      (robot) => `
-        <button
-          class="robot-marker ${robot.id === selectedRobotId ? "selected" : ""} ${robot.status === "alert" ? "alert" : ""}"
-          style="left:${robot.x}%;top:${robot.y}%"
-          data-robot-id="${robot.id}"
-          type="button"
-          title="${robot.name}: ${statusLabel(robot.status)}"
-        >
-          ${robot.id.slice(-2)}
-        </button>
-      `,
-    )
-    .join("");
-}
-
-function renderStatus() {
-  const robot = selectedRobot();
-  els.selectedRobotName.textContent = robot.name;
-  els.robotState.textContent = statusLabel(robot.status);
-  els.robotState.className = `status-badge status-${robot.status}`;
-  els.batteryValue.textContent = `${robot.battery}%`;
-  els.locationValue.textContent = robot.location;
-  els.taskValue.textContent = robot.task;
-  els.velocityValue.textContent = `${robot.velocity.toFixed(1)} m/s`;
-}
-
-function renderSummary() {
-  els.onlineCount.textContent = robots.filter((robot) => robot.status !== "alert").length;
-  els.movingCount.textContent = robots.filter((robot) => robot.status === "moving").length;
-  els.alertsCount.textContent = robots.filter((robot) => robot.status === "alert").length;
-  els.fleetMode.textContent = fleetStopped ? "Stopped" : "Mock ROS";
-  els.connectionPill.innerHTML = `<span></span>${fleetStopped ? "Commands paused" : "ROS bridge standby"}`;
-}
-
-function render() {
-  renderSummary();
-  renderRobotList();
-  renderRobotMarkers();
-  renderStatus();
-}
-
-function logMessage(message) {
-  const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const item = document.createElement("li");
-  item.textContent = `[${time}] ${message}`;
-  els.commsLog.prepend(item);
-  while (els.commsLog.children.length > 8) {
-    els.commsLog.lastElementChild.remove();
-  }
-}
-
-function moveRobotToPoint(robot, point, taskName) {
-  robot.status = "moving";
-  robot.task = taskName;
-  robot.velocity = 0.7;
-  render();
-
-  window.setTimeout(() => {
-    if (fleetStopped) return;
-    robot.x = point.x;
-    robot.y = point.y;
-    robot.location = point.name;
-    robot.status = "idle";
-    robot.task = "Waiting";
-    robot.velocity = 0;
-    robot.battery = Math.max(8, robot.battery - 1);
-    logMessage(`${robot.id} reached ${point.name}`);
-    render();
-  }, 900);
-}
-
-function sendNavigateCommand(fromId, toId) {
-  const robot = selectedRobot();
-  const from = points.find((point) => point.id === fromId);
-  const to = points.find((point) => point.id === toId);
-
-  if (fleetStopped) {
-    logMessage(`Rejected /navigate for ${robot.id}: fleet is stopped`);
-    return;
-  }
-
-  if (robot.status === "alert") {
-    logMessage(`Rejected /navigate for ${robot.id}: alert state active`);
-    return;
-  }
-
-  robot.location = from.name;
-  robot.x = from.x;
-  robot.y = from.y;
-  logMessage(`POST /ros/${robot.id}/navigate from=${from.id} to=${to.id}`);
-  moveRobotToPoint(robot, to, `Navigating ${from.id} -> ${to.id}`);
-}
-
-function sendManualCommand(command) {
-  const robot = selectedRobot();
-  const deltas = {
-    forward: [0, -5],
-    backward: [0, 5],
-    left: [-5, 0],
-    right: [5, 0],
-    stop: [0, 0],
-  };
-
-  if (fleetStopped && command !== "stop") {
-    logMessage(`Rejected /cmd_vel ${command} for ${robot.id}: fleet is stopped`);
-    return;
-  }
-
-  const [dx, dy] = deltas[command];
-  robot.x = Math.max(4, Math.min(96, robot.x + dx));
-  robot.y = Math.max(6, Math.min(94, robot.y + dy));
-  robot.status = command === "stop" ? "idle" : "moving";
-  robot.velocity = command === "stop" ? 0 : 0.4;
-  robot.task = command === "stop" ? "Manual stop" : `Manual ${command}`;
-  logMessage(`POST /ros/${robot.id}/cmd_vel command=${command}`);
-  render();
-}
-
-function stopFleet() {
-  fleetStopped = true;
-  robots.forEach((robot) => {
-    if (robot.status !== "alert") {
-      robot.status = "idle";
-      robot.velocity = 0;
-      robot.task = "Emergency stopped";
-    }
-  });
-  logMessage("POST /ros/fleet/e_stop");
-  render();
-}
-
-function resumeFleet() {
-  fleetStopped = false;
-  robots.forEach((robot) => {
-    if (robot.status !== "alert" && robot.task === "Emergency stopped") {
-      robot.task = "Waiting";
-    }
-  });
-  logMessage("POST /ros/fleet/resume");
-  render();
-}
-
-function bindEvents() {
-  els.robotList.addEventListener("click", (event) => {
-    const row = event.target.closest("[data-robot-id]");
-    if (!row) return;
-    selectedRobotId = row.dataset.robotId;
-    render();
-  });
-
-  els.robotMarkers.addEventListener("click", (event) => {
-    const marker = event.target.closest("[data-robot-id]");
-    if (!marker) return;
-    selectedRobotId = marker.dataset.robotId;
-    render();
-  });
-
-  els.navigateForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    sendNavigateCommand(els.fromPoint.value, els.toPoint.value);
-  });
-
-  document.querySelector(".manual-pad").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-command]");
-    if (!button) return;
-    sendManualCommand(button.dataset.command);
-  });
-
-  els.estopButton.addEventListener("click", stopFleet);
-  els.resumeButton.addEventListener("click", resumeFleet);
-}
-
-function tickMockTelemetry() {
-  if (!fleetStopped) {
-    robots.forEach((robot) => {
-      if (robot.status === "moving") {
-        robot.battery = Math.max(8, robot.battery - 0.1);
-      }
-    });
-    renderSummary();
-  }
-}
-
-// --- Bridge swap seam (Phase 0) -------------------------------------------
-// Startup selection:
-//   (no ?ros param)      -> the legacy 10-robot mock fleet demo above, untouched
-//   ?ros=mock            -> live-robot UI driven by MockBridge, for offline dev
-//                           of the map/pose/command path with no robot present
-//   ?ros=ws://host:9090  -> the real robot, via rosbridge
-// See bridge.js for both implementations of the shared Bridge interface.
-
-function updateConnectionUI(connected) {
-  els.connectionPill.classList.toggle("disconnected", !connected);
-  els.connectionPill.innerHTML = `<span></span>${connected ? "Connected to rosbridge" : "Disconnected"}`;
-  els.robotState.textContent = connected ? "Connected" : "Disconnected";
-  els.robotState.className = `status-badge ${connected ? "status-idle" : "status-alert"}`;
-  logMessage(connected ? "rosbridge connected" : "rosbridge disconnected");
-}
-
-// Deliberately small starting speeds -- raise only after the jog and watchdog
-// tests pass on the real robot.
-const JOG_LINEAR = 0.1; // m/s
-const JOG_ANGULAR = 0.3; // rad/s
-const JOG_VECTORS = {
-  forward: [JOG_LINEAR, 0],
-  backward: [-JOG_LINEAR, 0],
-  left: [0, JOG_ANGULAR], // +wz is counter-clockwise
-  right: [0, -JOG_ANGULAR],
-};
-// Below this drag distance (meters, world scale) treat the gesture as a plain
-// tap and keep the robot's current yaw. A finger tap wobbles several screen
-// pixels; a threshold that small turns tap wobble into an arbitrary heading,
-// and a wrong heading makes AMCL scan-matching walk the estimate right off
-// the map. Aiming must be a deliberate drag.
-const HEADING_DRAG_MIN_M = 0.15;
-
-function initRealMode(bridge, sourceLabel) {
-  const ctx = els.mapCanvas.getContext("2d");
-  let mapInfo = null;
-  let baseImageData = null;
-  let latestPose = null;
-  let plannedPath = []; // [{x, y}] world coords, latest /plan
-  // The goal this app sent, until Nav2 finishes it. sentAt/planAt are
-  // Date.now() ms; id is Nav2's goal uuid once its status shows up.
-  let goal = null;
-  let lastGoalId = null; // newest goal uuid seen on the status topic
-  let lastOverlayStyle = null;
-  let boxRects = null; // flat world rects of the detected objects, see publishBoxes()
-  let connected = false;
-  let armed = null; // "pose" | "goal" | null
-  let drag = null; // { from:{x,y}, to:{x,y} } in world coords
-
-  function redraw() {
-    if (!mapInfo || !baseImageData) return;
-    ctx.putImageData(baseImageData, 0, 0);
-    const overlay = goalOverlay(goal, plannedPath, latestPose, Date.now());
-    if (overlay.style) {
-      const straight = ["waiting", "stuck", "failed"].includes(overlay.style);
-      drawPath(ctx, mapInfo, overlay.line, { color: OVERLAY_COLORS[overlay.style], dashed: straight });
-    }
-    if (goal) {
-      drawPoseMarker(ctx, mapInfo, goal, {
-        color: OVERLAY_COLORS[overlay.style] || OVERLAY_COLORS.plan,
-        radiusMeters: 0.1,
-      });
-    }
-    showOverlayNote(overlay);
-    if (drag) {
-      const yaw = dragYaw(drag);
-      drawPoseMarker(ctx, mapInfo, { ...drag.from, yaw }, {
-        color: armed === "pose" ? "#b7791f" : "#2563eb",
-        radiusMeters: 0.18,
-      });
-    }
-    // Grey the marker while disconnected so a frozen pose can't read as live.
-    if (latestPose) {
-      drawPoseMarker(ctx, mapInfo, latestPose, connected ? undefined : { color: "#94a3b8" });
-    }
-  }
-
-  // Status line + a log entry the first time a goal goes wrong.
-  function showOverlayNote(overlay) {
-    els.navStatus.textContent = overlay.note;
-    els.navStatus.className = `hint nav-status${overlay.style ? ` style-${overlay.style}` : ""}`;
-    if (overlay.style !== lastOverlayStyle && ["stuck", "stale", "failed"].includes(overlay.style)) {
-      logMessage(overlay.note);
-    }
-    lastOverlayStyle = overlay.style;
-  }
-
-  function clearGoal() {
-    goal = null;
-    plannedPath = [];
-  }
-
-  function dragYaw(current) {
-    const dx = current.to.x - current.from.x;
-    const dy = current.to.y - current.from.y;
-    if (Math.hypot(dx, dy) < HEADING_DRAG_MIN_M) return latestPose ? latestPose.yaw : 0;
-    return Math.atan2(dy, dx);
-  }
-
-  function setArmed(mode) {
-    armed = mode;
-    els.armSetPose.classList.toggle("active", mode === "pose");
-    els.armSendGoal.classList.toggle("active", mode === "goal");
-    els.mapCanvas.classList.toggle("armed", Boolean(mode));
-    els.mapActionHint.textContent = mode
-      ? `Tap the map to place, drag to aim, release to ${mode === "pose" ? "set pose" : "send goal"}.`
-      : "Pick an action, then tap the map and drag to aim.";
-  }
-
-  function setControlsEnabled(enabled) {
-    [els.armSetPose, els.armSendGoal, els.cancelGoalButton, els.estopReal].forEach((el) => {
-      el.disabled = !enabled;
-    });
-    els.jogPad.querySelectorAll("button").forEach((button) => {
-      button.disabled = !enabled;
-    });
-    if (!enabled) setArmed(null);
-  }
-
-  // --- telemetry (Phase 1) ------------------------------------------------
-  bridge.onConnectionChange((isConnected) => {
-    connected = isConnected;
-    updateConnectionUI(isConnected);
-    if (!isConnected) bridge.stopJog(); // clear the hold; nothing can be sent anyway
-    setControlsEnabled(isConnected);
-    redraw();
-  });
-
-  bridge.onPath((path) => {
-    plannedPath = path;
-    if (goal && path.length > 1) goal.planAt = Date.now();
-    redraw();
-  });
-
-  bridge.onGoalStatus(({ id, status }) => {
-    lastGoalId = id;
-    if (!goal) return;
-    // The status list still carries the previous goal until Nav2 accepts the
-    // new one; adopt the first id that differs from the one seen at send time.
-    if (goal.id == null) {
-      if (id === goal.prevId) return;
-      goal.id = id;
-    }
-    if (id !== goal.id) return;
-    if (status === GOAL_STATUS.SUCCEEDED) {
-      logMessage("Nav2: goal reached");
-      clearGoal();
-    } else if (status === GOAL_STATUS.CANCELED) {
-      clearGoal();
-    } else if (status === GOAL_STATUS.ABORTED) {
-      goal.failed = true;
-      plannedPath = [];
-    }
-    redraw();
-  });
-
-  // The "No path after N s" / "path is N s old" notes need time to pass, not
-  // just new messages. Also: a robot whose status topic never arrives would
-  // otherwise sit on "Arriving..." forever.
-  setInterval(() => {
-    if (!goal) return;
-    const now = Date.now();
-    if (goal.planAt != null && !goal.failed && !pathAhead(plannedPath, latestPose).length && now - goal.planAt > 5000) {
-      clearGoal();
-    }
-    redraw();
-  }, 1000);
-
-  // The boxes drawn on the map are also what the robot plans around: the
-  // robot stamps them into its global costmap's map (object_boxes.py in
-  // linorobot2_navigation). Sent when /map arrives (always after the socket
-  // opens) and whenever the detection result changes.
-  function publishBoxes() {
-    if (!connected || !boxRects) return;
-    bridge.publishBoxes(boxRects);
-    logMessage(`/object_boxes -> ${boxRects.length / 4} boxes for the planner to avoid`);
-  }
-
-  bridge.onMap((mapMsg) => {
-    mapMsgCache = mapMsg;
-    const result = paintMap();
-    publishBoxes();
-    // Resolution arrives as a float32-widened double (0.02500000037252903),
-    // so trim it before display.
-    const res = +mapInfo.resolution.toFixed(4);
-    logMessage(
-      `Received /map (${mapInfo.width}x${mapInfo.height} @ ${res}m): ${result.walls} walls, ${result.boxes.length} objects`,
-    );
-  });
-
-  // --- walls vs objects (see classifyMap in map.js) -----------------------
-  // The sliders re-run the detection on the cached /map in the browser. The
-  // resulting boxes go to the robot when a slider is released (not while it
-  // is dragged: each send makes the Jetson rebuild its global costmap).
-  // Settings are remembered per browser.
+  const LAST_WS_KEY = "agv.direct.lastWsUrl";
   const DETECTION_STORAGE_KEY = "agv.mapDetection";
+  const DEFAULT_WS_URL = "ws://192.168.1.171:9090";
+
+  // Deliberately conservative direct jog speeds.
+  const JOG_LINEAR = 0.1; // m/s
+  const JOG_ANGULAR = 0.3; // rad/s
+  const JOG_VECTORS = {
+    forward: [JOG_LINEAR, 0],
+    backward: [-JOG_LINEAR, 0],
+    left: [0, JOG_ANGULAR],
+    right: [0, -JOG_ANGULAR],
+  };
+  const HEADING_DRAG_MIN_M = 0.15;
+
   const DETECTION_SLIDERS = [
-    { key: "wallGap", label: "Join wall gaps up to", min: 0, max: 0.4, step: 0.025, unit: " m" },
-    { key: "wallMinLength", label: "Wall if longer than", min: 0.3, max: 4, step: 0.1, unit: " m" },
-    { key: "objectLink", label: "Group object dots within", min: 0, max: 1.2, step: 0.05, unit: " m" },
-    { key: "objectMaxSize", label: "Largest object", min: 0.3, max: 3, step: 0.1, unit: " m" },
-    { key: "objectMinDots", label: "Dots needed for a box", min: 1, max: 8, step: 1, unit: "" },
+    { key: "wallGap", label: "墙体缝隙合并上限", min: 0, max: 0.4, step: 0.025, unit: " 米" },
+    { key: "wallMinLength", label: "墙体判定最小长度", min: 0.3, max: 4, step: 0.1, unit: " 米" },
+    { key: "objectLink", label: "障碍点合并距离", min: 0, max: 1.2, step: 0.05, unit: " 米" },
+    { key: "objectMaxSize", label: "单个障碍物上限", min: 0.3, max: 3, step: 0.1, unit: " 米" },
+    { key: "objectMinDots", label: "成框最少像素团", min: 1, max: 8, step: 1, unit: "" },
   ];
-  let mapMsgCache = null;
-  let repaintQueued = false;
-  let detection = loadDetection();
 
-  function loadDetection() {
-    const settings = { ...MAP_DETECTION_DEFAULTS };
-    let stored = {};
-    try {
-      stored = JSON.parse(localStorage.getItem(DETECTION_STORAGE_KEY)) || {};
-    } catch (error) {
-      stored = {};
+  function normalizeRosUrl(raw) {
+    const val = String(raw || "").trim();
+    if (!val) return "";
+    if (val.toLowerCase() === "mock") return "mock";
+    if (/^wss?:\/\//i.test(val)) return val;
+    const hostPort = val.replace(/^\/+/, "");
+    return hostPort.includes(":") ? `ws://${hostPort}` : `ws://${hostPort}:9090`;
+  }
+
+  function translateOverlayNote(note) {
+    if (!note) return "";
+    if (note === "Planning a path...") return "正在规划路径…";
+    if (note === "Arriving...") return "即将到达目标点…";
+    if (note === "Following the planned path.") return "正在沿规划路径行驶。";
+    if (note.startsWith("Nav2 gave up")) {
+      return "Nav2 无法规划到达目标点的路径。若小车在图上位置有偏差，请先「设定位姿」。";
     }
-    // Stored values are untrusted: keep only finite numbers, clamped to range.
-    DETECTION_SLIDERS.forEach(({ key, min, max }) => {
-      const value = Number(stored[key]);
-      if (Number.isFinite(value)) settings[key] = Math.min(max, Math.max(min, value));
-    });
-    return settings;
+    const noPath = /^No path after (\d+) s/.exec(note);
+    if (noPath) return `已等待 ${noPath[1]} 秒仍未生成路径：请确认目标点可达或先「设定位姿」。`;
+    const stalePath = /^Path is (\d+) s old/.exec(note);
+    if (stalePath) return `路径已 ${stalePath[1]} 秒未刷新：重规划受阻，前方可能有障碍物。`;
+    return note;
   }
 
-  function saveDetection() {
-    try {
-      localStorage.setItem(DETECTION_STORAGE_KEY, JSON.stringify(detection));
-    } catch (error) {
-      // private window / storage blocked: settings just won't persist
+  root.DirectConsoleHelpers = { normalizeRosUrl, translateOverlayNote };
+  if (typeof module === "object" && module.exports) {
+    module.exports = { normalizeRosUrl, translateOverlayNote };
+  }
+  if (typeof document === "undefined") return;
+
+  function initDirectPage() {
+    const $ = (id) => document.getElementById(id);
+    const els = {
+      connectForm: $("directConnectForm"),
+      wsInput: $("directWsUrl"),
+      connectBtn: $("directConnectBtn"),
+      disconnectBtn: $("directDisconnectBtn"),
+      mockBtn: $("directMockBtn"),
+      startMockBtn: $("directStartMockBtn"),
+      focusConnectBtn: $("directFocusConnectBtn"),
+      httpsWarn: $("directHttpsWarn"),
+      connectionPill: $("connectionPill"),
+      robotState: $("robotState"),
+      mapCanvas: $("mapCanvas"),
+      onboarding: $("directOnboarding"),
+      gesturePill: $("directGesturePill"),
+      estopReal: $("estopReal"),
+      jogPad: $("jogPad"),
+      armSetPose: $("armSetPose"),
+      armSendGoal: $("armSendGoal"),
+      cancelGoalButton: $("cancelGoalButton"),
+      mapActionHint: $("mapActionHint"),
+      navStatus: $("navStatus"),
+      locationValue: $("locationValue"),
+      headingValue: $("headingValue"),
+      rosUrlLabel: $("rosUrlLabel"),
+      detectionSummary: $("detectionSummary"),
+      detectionControls: $("detectionControls"),
+      detectionReset: $("detectionReset"),
+      logPanelMode: $("logPanelMode"),
+      commsLog: $("commsLog"),
+    };
+
+    const MAX_LOG_LINES = 50;
+    function logMessage(text) {
+      const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+      const item = document.createElement("li");
+      item.textContent = `${time} · ${text}`;
+      els.commsLog.prepend(item);
+      while (els.commsLog.children.length > MAX_LOG_LINES) {
+        els.commsLog.removeChild(els.commsLog.lastElementChild);
+      }
     }
-  }
 
-  function paintMap() {
-    const result = classifyMap(mapMsgCache, detection);
-    mapInfo = renderOccupancyGrid(els.mapCanvas, mapMsgCache, result.cellClass);
-    drawObjectBoxes(ctx, mapInfo, result.boxes);
-    boxRects = boxesToWorldRects(mapInfo, result.boxes);
-    // Cache the painted map so pose updates can restore it without re-walking
-    // the whole occupancy array on every frame.
-    baseImageData = ctx.getImageData(0, 0, els.mapCanvas.width, els.mapCanvas.height);
-    els.detectionSummary.textContent = `${result.walls} walls · ${result.boxes.length} objects`;
-    redraw();
-    return result;
-  }
+    function checkHttpsWarning(currentVal) {
+      if (!els.httpsWarn) return;
+      const val = String(currentVal || "").trim().toLowerCase();
+      els.httpsWarn.hidden = !(
+        root.location.protocol === "https:" &&
+        val !== "mock" &&
+        !val.startsWith("wss://")
+      );
+    }
 
-  function syncDetectionControls() {
-    DETECTION_SLIDERS.forEach(({ key, unit }) => {
-      els.detectionControls.querySelector(`[data-key="${key}"]`).value = detection[key];
-      els.detectionControls.querySelector(`[data-out="${key}"]`).textContent = `${+detection[key].toFixed(3)}${unit}`;
+    function openWithRos(target) {
+      const next = new URL(root.location.href);
+      if (target) next.searchParams.set("ros", target);
+      else next.searchParams.delete("ros");
+      root.location.assign(next.toString());
+    }
+
+    let savedWs = "";
+    try {
+      savedWs = root.localStorage.getItem(LAST_WS_KEY) || "";
+    } catch (_) {
+      savedWs = "";
+    }
+
+    const rawParam = new URLSearchParams(root.location.search).get("ros");
+    const rosTarget = rawParam ? normalizeRosUrl(rawParam) : "";
+    if (rosTarget && rosTarget !== "mock") {
+      els.wsInput.value = rosTarget;
+      try {
+        root.localStorage.setItem(LAST_WS_KEY, rosTarget);
+      } catch (_) {}
+    } else if (savedWs) {
+      els.wsInput.value = savedWs;
+    } else {
+      els.wsInput.value = DEFAULT_WS_URL;
+    }
+
+    checkHttpsWarning(rosTarget || els.wsInput.value);
+    els.wsInput.addEventListener("input", () => checkHttpsWarning(els.wsInput.value));
+
+    els.connectForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const target = normalizeRosUrl(els.wsInput.value);
+      if (!target) {
+        els.wsInput.focus();
+        return;
+      }
+      if (target !== "mock") {
+        try {
+          root.localStorage.setItem(LAST_WS_KEY, target);
+        } catch (_) {}
+      }
+      openWithRos(target);
     });
-  }
 
-  els.detectionControls.innerHTML = DETECTION_SLIDERS.map(
-    ({ key, label, min, max, step }) => `
-      <label class="detect-row">
-        <span>${label} <b data-out="${key}"></b></span>
-        <input type="range" data-key="${key}" min="${min}" max="${max}" step="${step}" />
-      </label>`,
-  ).join("");
-  syncDetectionControls();
+    const enterMock = () => openWithRos("mock");
+    els.mockBtn.addEventListener("click", enterMock);
+    els.startMockBtn.addEventListener("click", enterMock);
+    els.focusConnectBtn.addEventListener("click", () => {
+      els.wsInput.focus();
+      els.wsInput.select();
+    });
+    els.disconnectBtn.addEventListener("click", () => openWithRos(""));
 
-  els.detectionControls.addEventListener("input", (event) => {
-    const key = event.target.dataset.key;
-    if (!key) return;
-    detection[key] = Number(event.target.value);
-    syncDetectionControls();
-    saveDetection();
-    if (mapMsgCache && !repaintQueued) {
-      repaintQueued = true;
-      requestAnimationFrame(() => {
-        repaintQueued = false;
-        paintMap();
+    function setControlsEnabled(enabled) {
+      [els.armSetPose, els.armSendGoal, els.cancelGoalButton, els.estopReal].forEach((btn) => {
+        btn.disabled = !enabled;
+      });
+      els.jogPad.querySelectorAll("button").forEach((btn) => {
+        btn.disabled = !enabled;
       });
     }
-  });
 
-  // "change" fires once, when the slider is released.
-  els.detectionControls.addEventListener("change", () => {
-    if (!mapMsgCache) return;
-    paintMap();
-    publishBoxes();
-  });
-
-  els.detectionReset.addEventListener("click", () => {
-    detection = { ...MAP_DETECTION_DEFAULTS };
-    saveDetection();
-    syncDetectionControls();
-    if (!mapMsgCache) return;
-    paintMap();
-    publishBoxes();
-  });
-
-  bridge.onPose((pose) => {
-    latestPose = pose;
-    els.locationValue.textContent = `${pose.x.toFixed(2)}, ${pose.y.toFixed(2)} m`;
-    els.headingValue.textContent = `${((pose.yaw * 180) / Math.PI).toFixed(0)}°`;
-    redraw();
-  });
-
-  // --- map actions: tap to place, drag to aim (Phase 2) -------------------
-  // Set-pose and send-goal are the same gesture on different topics.
-  els.armSetPose.addEventListener("click", () => setArmed(armed === "pose" ? null : "pose"));
-  els.armSendGoal.addEventListener("click", () => setArmed(armed === "goal" ? null : "goal"));
-
-  function worldAt(event) {
-    const point = canvasPointToPixel(els.mapCanvas, event.clientX, event.clientY);
-    if (!isInsideGrid(mapInfo, point)) return null;
-    return pixelToWorld(mapInfo, point.px, point.py);
-  }
-
-  els.mapCanvas.addEventListener("pointerdown", (event) => {
-    if (!armed || !mapInfo || !connected) return;
-    const world = worldAt(event);
-    if (!world) return;
-    drag = { from: world, to: world };
-    els.mapCanvas.setPointerCapture(event.pointerId);
-    redraw();
-  });
-
-  els.mapCanvas.addEventListener("pointermove", (event) => {
-    if (!drag) return;
-    const point = canvasPointToPixel(els.mapCanvas, event.clientX, event.clientY);
-    drag.to = pixelToWorld(mapInfo, point.px, point.py); // heading may aim off-grid
-    redraw();
-  });
-
-  function finishDrag(event) {
-    if (!drag) return;
-    const target = drag.from;
-    const yaw = dragYaw(drag);
-    const mode = armed;
-    drag = null;
-    if (els.mapCanvas.hasPointerCapture(event.pointerId)) {
-      els.mapCanvas.releasePointerCapture(event.pointerId);
-    }
-    // One-shot: disarm after publishing so a stray later tap can't move the robot.
-    setArmed(null);
-    const degrees = ((yaw * 180) / Math.PI).toFixed(0);
-    if (mode === "pose") {
-      // Relocalizing invalidates any in-flight plan -- if a goal is still
-      // executing, the controller would immediately drive from the "new"
-      // position on a stale path. Cancel first, always.
-      bridge.cancel();
-      clearGoal();
-      bridge.setPose(target.x, target.y, yaw);
-      logMessage(`/initialpose -> ${target.x.toFixed(2)}, ${target.y.toFixed(2)} @ ${degrees}° (goals canceled)`);
-    } else if (mode === "goal") {
-      goal = { x: target.x, y: target.y, yaw, sentAt: Date.now(), planAt: null, failed: false, id: null, prevId: lastGoalId };
-      plannedPath = [];
-      bridge.sendGoal(target.x, target.y, yaw);
-      logMessage(`/goal_pose -> ${target.x.toFixed(2)}, ${target.y.toFixed(2)} @ ${degrees}°`);
-    }
-    redraw();
-  }
-
-  els.mapCanvas.addEventListener("pointerup", finishDrag);
-  els.mapCanvas.addEventListener("pointercancel", (event) => {
-    drag = null;
-    if (els.mapCanvas.hasPointerCapture(event.pointerId)) {
-      els.mapCanvas.releasePointerCapture(event.pointerId);
-    }
-    redraw();
-  });
-
-  els.cancelGoalButton.addEventListener("click", () => {
-    clearGoal();
-    redraw();
-    bridge.cancel((result, error) => {
-      if (error) logMessage(`cancel_goal FAILED: ${error}`);
-      else logMessage(`cancel_goal ok (canceling ${(result.goals_canceling || []).length})`);
-    });
-  });
-
-  // --- manual jog: dead-man switch (Phase 3) ------------------------------
-  // Every path that could end a press must stop the robot: release, finger
-  // sliding off the button, pointer cancelled by the OS, tab hidden, window
-  // blurred, page unloaded. The firmware's 200ms watchdog is the last resort,
-  // not the plan.
-  let holding = null;
-
-  function startJog(button) {
-    const vector = JOG_VECTORS[button.dataset.jog];
-    if (!vector || !connected) return;
-    holding = button;
-    button.classList.add("holding");
-    bridge.jog(vector[0], vector[1]);
-    logMessage(`/cmd_vel hold ${button.dataset.jog} (${vector[0]} m/s, ${vector[1]} rad/s)`);
-  }
-
-  function endJog(reason) {
-    bridge.stopJog();
-    if (holding) {
-      holding.classList.remove("holding");
-      holding = null;
-      logMessage(`/cmd_vel stop${reason ? ` (${reason})` : ""}`);
-    }
-  }
-
-  els.jogPad.addEventListener("pointerdown", (event) => {
-    const button = event.target.closest("[data-jog]");
-    if (!button || button.disabled) return;
-    event.preventDefault(); // don't let the tablet start a scroll/selection
-    if (button.dataset.jog === "stop") {
-      endJog("stop button");
+    if (!rosTarget) {
+      setControlsEnabled(false);
+      els.mapCanvas.hidden = true;
+      els.onboarding.hidden = false;
+      els.disconnectBtn.hidden = true;
+      els.mockBtn.hidden = false;
+      els.logPanelMode.textContent = "待机（未连接）";
+      els.mapActionHint.textContent = "请先在上方填写小车 IP 连接，或点击左侧「进入离线演练」。";
+      logMessage("已就绪：等待输入实车 rosbridge 地址或启动离线演练。");
+      root.PortalUpdates?.ready?.();
       return;
     }
-    startJog(button);
-  });
 
-  ["pointerup", "pointerleave", "pointercancel"].forEach((type) => {
-    els.jogPad.addEventListener(type, () => endJog(type === "pointerleave" ? "slid off button" : null));
-  });
+    const isMock = rosTarget === "mock";
+    els.onboarding.hidden = true;
+    els.mapCanvas.hidden = false;
+    els.disconnectBtn.hidden = false;
+    els.mockBtn.hidden = isMock;
+    els.rosUrlLabel.textContent = isMock ? "离线模拟小车 (?ros=mock)" : rosTarget;
+    els.logPanelMode.textContent = isMock ? "离线演练" : "实车直连";
+    root.PortalUpdates?.ready?.();
 
-  window.addEventListener("blur", () => endJog("window blur"));
-  window.addEventListener("pagehide", () => endJog("page hide"));
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) endJog("tab hidden");
-  });
+    const bridge = isMock ? createMockBridge() : createRosBridge(rosTarget);
+    const ctx = els.mapCanvas.getContext("2d");
 
-  els.estopReal.addEventListener("click", () => {
-    bridge.stopJog();
-    bridge.cancel();
-    clearGoal();
-    redraw();
-    logMessage("E-STOP: zero /cmd_vel + cancel all goals");
-  });
+    let mapInfo = null;
+    let baseImageData = null;
+    let latestPose = null;
+    let plannedPath = [];
+    let goal = null;
+    let lastGoalId = null;
+    let lastOverlayStyle = null;
+    let boxRects = null;
+    let connected = false;
+    let armed = null; // "pose" | "goal" | null
+    let drag = null;
+    let mapMsgCache = null;
+    let repaintQueued = false;
 
-  setControlsEnabled(false); // stay locked until the socket actually opens
-  els.selectedRobotName.textContent = "AGV (live)";
-  els.logPanelMode.textContent = "Live rosbridge";
-  els.rosUrlLabel.textContent = sourceLabel;
-  logMessage(`Bridge source: ${sourceLabel}`);
-}
+    function loadDetection() {
+      const settings = { ...MAP_DETECTION_DEFAULTS };
+      let stored = {};
+      try {
+        stored = JSON.parse(root.localStorage.getItem(DETECTION_STORAGE_KEY)) || {};
+      } catch (_) {
+        stored = {};
+      }
+      DETECTION_SLIDERS.forEach(({ key, min, max }) => {
+        const value = Number(stored[key]);
+        if (Number.isFinite(value)) settings[key] = Math.min(max, Math.max(min, value));
+      });
+      return settings;
+    }
 
-const rosParam = new URLSearchParams(window.location.search).get("ros");
-const realMode = Boolean(rosParam);
-document.body.classList.toggle("mode-real", realMode);
+    let detection = loadDetection();
 
-(function setupDirectConnectionBar() {
-  const wsInput = document.querySelector("#directWsUrl");
-  const connectBtn = document.querySelector("#directConnectBtn");
-  const mockBtn = document.querySelector("#directMockBtn");
-  const httpsWarn = document.querySelector("#directHttpsWarn");
-  if (wsInput && rosParam && rosParam !== "mock") {
-    wsInput.value = rosParam;
-  }
-  const checkHttpsMix = () => {
-    if (!httpsWarn) return;
-    const val = (wsInput ? wsInput.value : rosParam || "").trim().toLowerCase();
-    httpsWarn.hidden = !(
-      window.location.protocol === "https:" &&
-      (val.startsWith("ws://") || (!rosParam && !val.startsWith("wss://")))
-    );
-  };
-  checkHttpsMix();
-  if (wsInput) wsInput.addEventListener("input", checkHttpsMix);
-  if (connectBtn && wsInput) {
-    connectBtn.addEventListener("click", () => {
-      const target = wsInput.value.trim();
-      if (!target) return;
-      const url = new URL(window.location.href);
-      url.searchParams.set("ros", target);
-      window.location.assign(url.toString());
+    function saveDetection() {
+      try {
+        root.localStorage.setItem(DETECTION_STORAGE_KEY, JSON.stringify(detection));
+      } catch (_) {}
+    }
+
+    function syncDetectionControls() {
+      DETECTION_SLIDERS.forEach(({ key, unit }) => {
+        const range = els.detectionControls.querySelector(`[data-key="${key}"]`);
+        const out = els.detectionControls.querySelector(`[data-out="${key}"]`);
+        if (range) range.value = detection[key];
+        if (out) out.textContent = `${+detection[key].toFixed(3)}${unit}`;
+      });
+    }
+
+    els.detectionControls.innerHTML = DETECTION_SLIDERS.map(
+      ({ key, label, min, max, step }) => `
+        <label class="detect-row">
+          <span>${label}<b data-out="${key}"></b></span>
+          <input type="range" data-key="${key}" min="${min}" max="${max}" step="${step}" />
+        </label>`,
+    ).join("");
+    syncDetectionControls();
+
+    function updateConnectionUI(isConnected) {
+      els.connectionPill.className = "conn-pill";
+      els.robotState.className = "state-chip";
+      if (isConnected) {
+        els.connectionPill.classList.add(isMock ? "state-mock" : "state-online");
+        els.connectionPill.textContent = isMock ? "离线演练中" : "已连接实车";
+        els.robotState.classList.add(isMock ? "is-mock" : "is-live");
+        els.robotState.textContent = isMock ? "模拟车在线" : "实车在线";
+      } else {
+        els.connectionPill.classList.add("state-offline");
+        els.connectionPill.textContent = "连接已断开";
+        els.robotState.classList.add("is-error");
+        els.robotState.textContent = "离线";
+      }
+    }
+
+    els.connectionPill.className = "conn-pill state-connecting";
+    els.connectionPill.textContent = isMock ? "正在加载演练环境…" : "正在连接 rosbridge…";
+
+    function dragYaw(current) {
+      const dx = current.to.x - current.from.x;
+      const dy = current.to.y - current.from.y;
+      if (Math.hypot(dx, dy) < HEADING_DRAG_MIN_M) return latestPose ? latestPose.yaw : 0;
+      return Math.atan2(dy, dx);
+    }
+
+    function setArmed(mode) {
+      armed = mode;
+      els.armSetPose.classList.toggle("armed", mode === "pose");
+      els.armSendGoal.classList.toggle("armed", mode === "goal");
+      els.mapCanvas.classList.toggle("armed", Boolean(mode));
+      if (mode === "pose") {
+        els.gesturePill.hidden = false;
+        els.gesturePill.textContent = "当前工具：设定位姿（在地图点击并拖动车头方向）";
+        els.mapActionHint.textContent = "请在左侧地图点击位置并按住拖动朝向，松手即发布 /initialpose。";
+      } else if (mode === "goal") {
+        els.gesturePill.hidden = false;
+        els.gesturePill.textContent = "当前工具：点图导航（点击目标点，可拖动设定到达朝向）";
+        els.mapActionHint.textContent = "请在左侧地图点击目的地，拖动设定到达朝向，松手即下发 /goal_pose。";
+      } else {
+        els.gesturePill.hidden = true;
+        els.gesturePill.textContent = "";
+        els.mapActionHint.textContent = connected
+          ? "点上方「设定位姿」或「点图导航」后在地图操作；或直接按住点动按钮驾驶。"
+          : "正在等待 rosbridge 连接建立…";
+      }
+    }
+
+    function clearGoal() {
+      goal = null;
+      plannedPath = [];
+    }
+
+    function showOverlayNote(overlay) {
+      const zhNote = translateOverlayNote(overlay.note);
+      els.navStatus.textContent = zhNote;
+      els.navStatus.className = `nav-status${overlay.style ? ` style-${overlay.style}` : ""}`;
+      if (overlay.style !== lastOverlayStyle && ["stuck", "stale", "failed"].includes(overlay.style)) {
+        logMessage(zhNote);
+      }
+      lastOverlayStyle = overlay.style;
+    }
+
+    function redraw() {
+      if (!mapInfo || !baseImageData) return;
+      ctx.putImageData(baseImageData, 0, 0);
+      const overlay = goalOverlay(goal, plannedPath, latestPose, Date.now());
+      if (overlay.style) {
+        const straight = ["waiting", "stuck", "failed"].includes(overlay.style);
+        drawPath(ctx, mapInfo, overlay.line, { color: OVERLAY_COLORS[overlay.style], dashed: straight });
+      }
+      if (goal) {
+        drawPoseMarker(ctx, mapInfo, goal, {
+          color: OVERLAY_COLORS[overlay.style] || OVERLAY_COLORS.plan,
+          radiusMeters: 0.1,
+        });
+      }
+      showOverlayNote(overlay);
+      if (drag) {
+        const yaw = dragYaw(drag);
+        drawPoseMarker(ctx, mapInfo, { ...drag.from, yaw }, {
+          color: armed === "pose" ? "#b7791f" : "#2563eb",
+          radiusMeters: 0.18,
+        });
+      }
+      if (latestPose) {
+        drawPoseMarker(ctx, mapInfo, latestPose, connected ? undefined : { color: "#94a3b8" });
+      }
+    }
+
+    function paintMap() {
+      const result = classifyMap(mapMsgCache, detection);
+      mapInfo = renderOccupancyGrid(els.mapCanvas, mapMsgCache, result.cellClass);
+      drawObjectBoxes(ctx, mapInfo, result.boxes);
+      boxRects = boxesToWorldRects(mapInfo, result.boxes);
+      baseImageData = ctx.getImageData(0, 0, els.mapCanvas.width, els.mapCanvas.height);
+      els.detectionSummary.textContent = `${result.walls} 面墙 · ${result.boxes.length} 个障碍`;
+      redraw();
+      return result;
+    }
+
+    function publishBoxes() {
+      if (!connected || !boxRects) return;
+      bridge.publishBoxes(boxRects);
+      logMessage(`/object_boxes -> 已同步 ${boxRects.length / 4} 个避障边框`);
+    }
+
+    setControlsEnabled(false);
+
+    bridge.onConnectionChange((isConnected) => {
+      connected = isConnected;
+      updateConnectionUI(isConnected);
+      if (!isConnected) bridge.stopJog();
+      setControlsEnabled(isConnected);
+      if (!isConnected) setArmed(null);
+      else setArmed(armed);
+      logMessage(isConnected ? (isMock ? "已启动离线模拟小车" : `已连接至 ${rosTarget}`) : "与 rosbridge 断开连接");
+      redraw();
     });
-  }
-  if (mockBtn) {
-    mockBtn.addEventListener("click", () => {
-      const url = new URL(window.location.href);
-      url.searchParams.set("ros", "mock");
-      window.location.assign(url.toString());
-    });
-  }
-})();
 
-if (realMode) {
-  const offline = rosParam === "mock";
-  initRealMode(offline ? createMockBridge() : createRosBridge(rosParam), offline ? "mock bridge (offline)" : rosParam);
-} else {
-  renderPointOptions();
-  renderMapPoints();
-  bindEvents();
-  render();
-  logMessage("Mock ROS bridge initialized for 10 robots");
-  window.setInterval(tickMockTelemetry, 4000);
-}
+    bridge.onMap((mapMsg) => {
+      mapMsgCache = mapMsg;
+      const result = paintMap();
+      publishBoxes();
+      const res = +mapInfo.resolution.toFixed(4);
+      logMessage(`收到 /map (${mapInfo.width}×${mapInfo.height} @ ${res} 米)：墙体 ${result.walls}，障碍 ${result.boxes.length}`);
+    });
+
+    bridge.onPose((pose) => {
+      latestPose = pose;
+      els.locationValue.textContent = `${pose.x.toFixed(2)}, ${pose.y.toFixed(2)} 米`;
+      els.headingValue.textContent = `${((pose.yaw * 180) / Math.PI).toFixed(0)}°`;
+      redraw();
+    });
+
+    bridge.onPath((path) => {
+      plannedPath = path;
+      if (goal && path.length > 1) goal.planAt = Date.now();
+      redraw();
+    });
+
+    bridge.onGoalStatus(({ id, status }) => {
+      lastGoalId = id;
+      if (!goal) return;
+      if (goal.id == null) {
+        if (id === goal.prevId) return;
+        goal.id = id;
+      }
+      if (id !== goal.id) return;
+      if (status === GOAL_STATUS.SUCCEEDED) {
+        logMessage("导航完成：已到达目标点");
+        clearGoal();
+      } else if (status === GOAL_STATUS.CANCELED) {
+        logMessage("导航已取消");
+        clearGoal();
+      } else if (status === GOAL_STATUS.ABORTED) {
+        goal.failed = true;
+        plannedPath = [];
+      }
+      redraw();
+    });
+
+    root.setInterval(() => {
+      if (!goal) return;
+      const now = Date.now();
+      if (goal.planAt != null && !goal.failed && !pathAhead(plannedPath, latestPose).length && now - goal.planAt > 5000) {
+        clearGoal();
+      }
+      redraw();
+    }, 1000);
+
+    els.detectionControls.addEventListener("input", (event) => {
+      const key = event.target.dataset.key;
+      if (!key) return;
+      detection[key] = Number(event.target.value);
+      syncDetectionControls();
+      saveDetection();
+      if (mapMsgCache && !repaintQueued) {
+        repaintQueued = true;
+        root.requestAnimationFrame(() => {
+          repaintQueued = false;
+          paintMap();
+        });
+      }
+    });
+
+    els.detectionControls.addEventListener("change", () => {
+      if (!mapMsgCache) return;
+      paintMap();
+      publishBoxes();
+    });
+
+    els.detectionReset.addEventListener("click", () => {
+      detection = { ...MAP_DETECTION_DEFAULTS };
+      saveDetection();
+      syncDetectionControls();
+      if (!mapMsgCache) return;
+      paintMap();
+      publishBoxes();
+    });
+
+    els.armSetPose.addEventListener("click", () => setArmed(armed === "pose" ? null : "pose"));
+    els.armSendGoal.addEventListener("click", () => setArmed(armed === "goal" ? null : "goal"));
+
+    function worldAt(event) {
+      const point = canvasPointToPixel(els.mapCanvas, event.clientX, event.clientY);
+      if (!isInsideGrid(mapInfo, point)) return null;
+      return pixelToWorld(mapInfo, point.px, point.py);
+    }
+
+    els.mapCanvas.addEventListener("pointerdown", (event) => {
+      if (!armed || !mapInfo || !connected) return;
+      const world = worldAt(event);
+      if (!world) return;
+      drag = { from: world, to: world };
+      els.mapCanvas.setPointerCapture(event.pointerId);
+      redraw();
+    });
+
+    els.mapCanvas.addEventListener("pointermove", (event) => {
+      if (!drag) return;
+      const point = canvasPointToPixel(els.mapCanvas, event.clientX, event.clientY);
+      drag.to = pixelToWorld(mapInfo, point.px, point.py);
+      redraw();
+    });
+
+    function finishDrag(event) {
+      if (!drag) return;
+      const target = drag.from;
+      const yaw = dragYaw(drag);
+      const mode = armed;
+      drag = null;
+      if (els.mapCanvas.hasPointerCapture(event.pointerId)) {
+        els.mapCanvas.releasePointerCapture(event.pointerId);
+      }
+      setArmed(null);
+      const degrees = ((yaw * 180) / Math.PI).toFixed(0);
+      if (mode === "pose") {
+        bridge.cancel();
+        clearGoal();
+        bridge.setPose(target.x, target.y, yaw);
+        logMessage(`/initialpose -> (${target.x.toFixed(2)}, ${target.y.toFixed(2)}) 朝向 ${degrees}°（已取消旧目标）`);
+      } else if (mode === "goal") {
+        goal = { x: target.x, y: target.y, yaw, sentAt: Date.now(), planAt: null, failed: false, id: null, prevId: lastGoalId };
+        plannedPath = [];
+        bridge.sendGoal(target.x, target.y, yaw);
+        logMessage(`/goal_pose -> (${target.x.toFixed(2)}, ${target.y.toFixed(2)}) 朝向 ${degrees}°`);
+      }
+      redraw();
+    }
+
+    els.mapCanvas.addEventListener("pointerup", finishDrag);
+    els.mapCanvas.addEventListener("pointercancel", (event) => {
+      drag = null;
+      if (els.mapCanvas.hasPointerCapture(event.pointerId)) {
+        els.mapCanvas.releasePointerCapture(event.pointerId);
+      }
+      redraw();
+    });
+
+    els.cancelGoalButton.addEventListener("click", () => {
+      clearGoal();
+      redraw();
+      bridge.cancel((result, error) => {
+        if (error) logMessage(`取消导航失败：${error}`);
+        else logMessage(`已请求取消导航（${(result?.goals_canceling || []).length} 个）`);
+      });
+    });
+
+    let holdingDir = null;
+    const jogLabels = { forward: "前进", backward: "后退", left: "左转", right: "右转" };
+
+    function startJog(dir) {
+      const vector = JOG_VECTORS[dir];
+      if (!vector || !connected) return;
+      if (holdingDir === dir) return;
+      if (holdingDir) {
+        els.jogPad.querySelector(`[data-jog="${holdingDir}"]`)?.classList.remove("holding");
+      }
+      holdingDir = dir;
+      els.jogPad.querySelector(`[data-jog="${dir}"]`)?.classList.add("holding");
+      bridge.jog(vector[0], vector[1]);
+      logMessage(`/cmd_vel 点动 ${jogLabels[dir] || dir} (${vector[0]} m/s, ${vector[1]} rad/s)`);
+    }
+
+    function endJog(reason) {
+      bridge.stopJog();
+      if (holdingDir) {
+        els.jogPad.querySelector(`[data-jog="${holdingDir}"]`)?.classList.remove("holding");
+        logMessage(`/cmd_vel 停止${reason ? `（${reason}）` : ""}`);
+        holdingDir = null;
+      }
+    }
+
+    function triggerEstop(source) {
+      bridge.stopJog();
+      if (holdingDir) {
+        els.jogPad.querySelector(`[data-jog="${holdingDir}"]`)?.classList.remove("holding");
+        holdingDir = null;
+      }
+      bridge.cancel();
+      clearGoal();
+      setArmed(null);
+      redraw();
+      logMessage(`急停触发（${source}）：已清零 /cmd_vel 并取消所有导航`);
+    }
+
+    els.jogPad.addEventListener("pointerdown", (event) => {
+      const button = event.target.closest("[data-jog]");
+      if (!button || button.disabled) return;
+      event.preventDefault();
+      const dir = button.dataset.jog;
+      if (dir === "stop") {
+        endJog("点击停止");
+        return;
+      }
+      startJog(dir);
+    });
+
+    ["pointerup", "pointerleave", "pointercancel"].forEach((type) => {
+      els.jogPad.addEventListener(type, () => {
+        if (holdingDir) endJog(type === "pointerleave" ? "移出按钮" : null);
+      });
+    });
+    root.addEventListener("pointerup", () => {
+      if (holdingDir) endJog(null);
+    });
+    root.addEventListener("pointercancel", () => {
+      if (holdingDir) endJog(null);
+    });
+
+    const KEY_TO_DIR = {
+      KeyW: "forward",
+      ArrowUp: "forward",
+      KeyS: "backward",
+      ArrowDown: "backward",
+      KeyA: "left",
+      ArrowLeft: "left",
+      KeyD: "right",
+      ArrowRight: "right",
+    };
+
+    document.addEventListener("keydown", (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target.closest("input, textarea, select")) return;
+      if (event.code === "Escape" && armed) {
+        event.preventDefault();
+        setArmed(null);
+        return;
+      }
+      if (!connected) return;
+      if (event.code === "Space") {
+        event.preventDefault();
+        if (!event.repeat) triggerEstop("空格键");
+        return;
+      }
+      const dir = KEY_TO_DIR[event.code];
+      if (dir && !event.repeat) {
+        event.preventDefault();
+        startJog(dir);
+      }
+    });
+
+    document.addEventListener("keyup", (event) => {
+      const dir = KEY_TO_DIR[event.code];
+      if (dir && holdingDir === dir) {
+        endJog("松开键盘");
+      }
+    });
+
+    root.addEventListener("blur", () => endJog("窗口失焦"));
+    root.addEventListener("pagehide", () => endJog("离开页面"));
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) endJog("标签页隐藏");
+    });
+
+    els.estopReal.addEventListener("click", () => triggerEstop("急停按钮"));
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initDirectPage, { once: true });
+  } else {
+    initDirectPage();
+  }
+})(typeof window !== "undefined" ? window : globalThis);
