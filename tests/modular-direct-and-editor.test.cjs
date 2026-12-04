@@ -134,7 +134,13 @@ test("FleetAPI.dismissNotFoundReceipt removes only server-verified 404 receipts 
 });
 
 test("direct console helpers normalize IP/URL inputs and localize navigation status notes", () => {
-  const { normalizeRosUrl, translateOverlayNote } = require(path.join(ROOT, "src", "pages", "direct", "direct-app.js"));
+  const {
+    normalizeRosUrl,
+    translateOverlayNote,
+    sanitizeExportName,
+    occupancyGridToGrayscaleRgba,
+    encodeOccupancyGridYaml,
+  } = require(path.join(ROOT, "src", "pages", "direct", "direct-app.js"));
   assert.equal(normalizeRosUrl(""), "");
   assert.equal(normalizeRosUrl(" mock "), "mock");
   assert.equal(normalizeRosUrl("192.168.1.171"), "ws://192.168.1.171:9090");
@@ -142,4 +148,27 @@ test("direct console helpers normalize IP/URL inputs and localize navigation sta
   assert.equal(normalizeRosUrl("wss://agv.local:9443"), "wss://agv.local:9443");
   assert.match(translateOverlayNote("No path after 5 s: stalled"), /已等待 5 秒仍未生成路径/);
   assert.equal(translateOverlayNote("Arriving..."), "即将到达目标点…");
+
+  assert.equal(sanitizeExportName("site_map_v1"), "site_map_v1");
+  assert.equal(sanitizeExportName("../bad"), "");
+  assert.equal(sanitizeExportName(".hidden"), "");
+
+  const mapMsg = {
+    info: { resolution: 0.05, width: 2, height: 2, origin: { position: { x: -1.0, y: -2.0 } } },
+    // row 0 (bottom of ROS grid): [-1, 0]; row 1 (top of ROS grid): [100, 50]
+    data: [-1, 0, 100, 50],
+  };
+  const raster = occupancyGridToGrayscaleRgba(mapMsg);
+  assert.equal(raster.width, 2);
+  assert.equal(raster.height, 2);
+  // PNG destRow=0 receives ROS row=1 ([100 -> 0, 50 -> 127]), destRow=1 receives ROS row=0 ([-1 -> 205, 0 -> 254]).
+  assert.equal(raster.data[0], 0);
+  assert.equal(raster.data[4], 127);
+  assert.equal(raster.data[8], 205);
+  assert.equal(raster.data[12], 254);
+
+  const yamlText = encodeOccupancyGridYaml(mapMsg.info, "site_map_v1.png");
+  assert.match(yamlText, /^image: site_map_v1\.png/m);
+  assert.match(yamlText, /resolution: 0\.05/);
+  assert.match(yamlText, /origin: \[-1, -2, 0\.0\]/);
 });

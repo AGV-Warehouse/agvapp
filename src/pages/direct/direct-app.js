@@ -52,9 +52,65 @@
     return note;
   }
 
-  root.DirectConsoleHelpers = { normalizeRosUrl, translateOverlayNote };
+  function sanitizeExportName(raw) {
+    const clean = String(raw || "").trim();
+    if (!clean || clean.includes("..") || clean.includes("/") || clean.includes("\\") || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(clean)) {
+      return "";
+    }
+    return clean;
+  }
+
+  function occupancyGridToGrayscaleRgba(mapMsg) {
+    const info = mapMsg && mapMsg.info;
+    const raw = mapMsg && mapMsg.data;
+    if (!info || !raw || !info.width || !info.height) {
+      throw new Error("Invalid OccupancyGrid message");
+    }
+    const width = Number(info.width);
+    const height = Number(info.height);
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    for (let row = 0; row < height; row++) {
+      const destRow = height - 1 - row;
+      for (let col = 0; col < width; col++) {
+        const val = raw[row * width + col];
+        let gray;
+        if (val < 0) gray = 205;
+        else if (val >= 100) gray = 0;
+        else gray = Math.round(254 * (1 - val / 100));
+        const idx = (destRow * width + col) * 4;
+        rgba[idx] = gray;
+        rgba[idx + 1] = gray;
+        rgba[idx + 2] = gray;
+        rgba[idx + 3] = 255;
+      }
+    }
+    return { width, height, data: rgba };
+  }
+
+  function encodeOccupancyGridYaml(info, imageFile) {
+    const res = Number(info.resolution);
+    const ox = Number(info.origin?.position?.x ?? info.originX ?? 0);
+    const oy = Number(info.origin?.position?.y ?? info.originY ?? 0);
+    return [
+      `image: ${imageFile}`,
+      `resolution: ${+res.toFixed(6)}`,
+      `origin: [${+ox.toFixed(6)}, ${+oy.toFixed(6)}, 0.0]`,
+      "negate: 0",
+      "occupied_thresh: 0.65",
+      "free_thresh: 0.196",
+      "",
+    ].join("\n");
+  }
+
+  root.DirectConsoleHelpers = {
+    normalizeRosUrl,
+    translateOverlayNote,
+    sanitizeExportName,
+    occupancyGridToGrayscaleRgba,
+    encodeOccupancyGridYaml,
+  };
   if (typeof module === "object" && module.exports) {
-    module.exports = { normalizeRosUrl, translateOverlayNote };
+    module.exports = root.DirectConsoleHelpers;
   }
   if (typeof document === "undefined") return;
 
@@ -81,8 +137,17 @@
       cancelGoalButton: $("cancelGoalButton"),
       mapActionHint: $("mapActionHint"),
       navStatus: $("navStatus"),
+      exploreStateBadge: $("exploreStateBadge"),
+      exploreSummary: $("exploreSummary"),
+      startExploreBtn: $("startExploreBtn"),
+      pauseExploreBtn: $("pauseExploreBtn"),
+      saveMapName: $("saveMapName"),
+      saveMapRobotBtn: $("saveMapRobotBtn"),
+      exportMapLocalBtn: $("exportMapLocalBtn"),
+      sendMapToEditorBtn: $("sendMapToEditorBtn"),
       locationValue: $("locationValue"),
       headingValue: $("headingValue"),
+      poseSourceValue: $("poseSourceValue"),
       rosUrlLabel: $("rosUrlLabel"),
       detectionSummary: $("detectionSummary"),
       detectionControls: $("detectionControls"),
@@ -167,8 +232,18 @@
     els.disconnectBtn.addEventListener("click", () => openWithRos(""));
 
     function setControlsEnabled(enabled) {
-      [els.armSetPose, els.armSendGoal, els.cancelGoalButton, els.estopReal].forEach((btn) => {
-        btn.disabled = !enabled;
+      [
+        els.armSetPose,
+        els.armSendGoal,
+        els.cancelGoalButton,
+        els.estopReal,
+        els.startExploreBtn,
+        els.pauseExploreBtn,
+        els.saveMapRobotBtn,
+        els.exportMapLocalBtn,
+        els.sendMapToEditorBtn,
+      ].forEach((btn) => {
+        if (btn) btn.disabled = !enabled;
       });
       els.jogPad.querySelectorAll("button").forEach((btn) => {
         btn.disabled = !enabled;
@@ -356,8 +431,15 @@
       return result;
     }
 
+    let lastBoxesKey = "";
+    let lastLoggedMapRes = "";
+    let lastExploreState = "";
+
     function publishBoxes() {
       if (!connected || !boxRects) return;
+      const key = boxRects.map((v) => v.toFixed(2)).join(",");
+      if (key === lastBoxesKey) return;
+      lastBoxesKey = key;
       bridge.publishBoxes(boxRects);
       logMessage(`/object_boxes -> 已同步 ${boxRects.length / 4} 个避障边框`);
     }
@@ -380,15 +462,50 @@
       const result = paintMap();
       publishBoxes();
       const res = +mapInfo.resolution.toFixed(4);
-      logMessage(`收到 /map (${mapInfo.width}×${mapInfo.height} @ ${res} 米)：墙体 ${result.walls}，障碍 ${result.boxes.length}`);
+      const mapKey = `${mapInfo.width}x${mapInfo.height}@${res}`;
+      if (mapKey !== lastLoggedMapRes) {
+        lastLoggedMapRes = mapKey;
+        logMessage(`收到 /map (${mapInfo.width}×${mapInfo.height} @ ${res} 米)：墙体 ${result.walls}，障碍 ${result.boxes.length}`);
+      }
     });
 
     bridge.onPose((pose) => {
       latestPose = pose;
       els.locationValue.textContent = `${pose.x.toFixed(2)}, ${pose.y.toFixed(2)} 米`;
       els.headingValue.textContent = `${((pose.yaw * 180) / Math.PI).toFixed(0)}°`;
+      if (els.poseSourceValue) {
+        els.poseSourceValue.textContent = pose.source === "slam" ? "SLAM (/pose)" : "AMCL (/amcl_pose)";
+      }
       redraw();
     });
+
+    if (typeof bridge.onExploreStatus === "function") {
+      const stateMeta = {
+        IDLE: { label: "未运行", cls: "state-chip" },
+        EXPLORING: { label: "自动探索中", cls: "state-chip is-live" },
+        PAUSED: { label: "已暂停", cls: "state-chip is-paused" },
+        COMPLETED: { label: "扫图完成", cls: "state-chip is-live" },
+        ERROR: { label: "扫图异常", cls: "state-chip is-error" },
+      };
+      bridge.onExploreStatus((st) => {
+        const info = stateMeta[st.state] || stateMeta.IDLE;
+        if (els.exploreStateBadge) {
+          els.exploreStateBadge.className = info.cls;
+          els.exploreStateBadge.textContent = info.label;
+        }
+        if (els.exploreSummary) {
+          els.exploreSummary.textContent = `${st.reason || info.label}（待探边界 ${st.frontiersCount ?? 0} · 已探点 ${st.visitedGoals ?? 0}）`;
+        }
+        if (st.state !== lastExploreState) {
+          lastExploreState = st.state;
+          if (st.state === "COMPLETED") {
+            logMessage("自动扫图完成：可点击「保存到小车」或「下载 ROS 地图」导出结果。");
+          } else if (st.state === "ERROR") {
+            logMessage(`自动扫图异常：${st.reason || "请检查机器人状态"}`);
+          }
+        }
+      });
+    }
 
     bridge.onPath((path) => {
       plannedPath = path;
@@ -555,11 +672,141 @@
         els.jogPad.querySelector(`[data-jog="${holdingDir}"]`)?.classList.remove("holding");
         holdingDir = null;
       }
+      bridge.setExploreEnabled?.(false);
       bridge.cancel();
       clearGoal();
       setArmed(null);
       redraw();
-      logMessage(`急停触发（${source}）：已清零 /cmd_vel 并取消所有导航`);
+      logMessage(`急停触发（${source}）：已清零 /cmd_vel 并停止自动探索与导航`);
+    }
+
+    function readSafeMapName() {
+      const name = sanitizeExportName(els.saveMapName?.value || "");
+      if (!name) {
+        logMessage("地图名称无效：仅允许字母、数字、点、下划线和短横线，且不能以点开头。");
+        els.saveMapName?.focus();
+        return "";
+      }
+      return name;
+    }
+
+    function triggerDownload(filename, blob) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      root.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function exportGrayscalePngDataUrl() {
+      const { width, height, data } = occupancyGridToGrayscaleRgba(mapMsgCache);
+      const off = document.createElement("canvas");
+      off.width = width;
+      off.height = height;
+      const offCtx = off.getContext("2d");
+      const imgData = offCtx.createImageData(width, height);
+      imgData.data.set(data);
+      offCtx.putImageData(imgData, 0, 0);
+      return off.toDataURL("image/png");
+    }
+
+    if (els.startExploreBtn) {
+      els.startExploreBtn.addEventListener("click", () => {
+        if (!connected) return;
+        setArmed(null);
+        bridge.setExploreEnabled?.(true);
+        logMessage("已下发：开始自动探索建图");
+      });
+    }
+
+    if (els.pauseExploreBtn) {
+      els.pauseExploreBtn.addEventListener("click", () => {
+        if (!connected) return;
+        bridge.setExploreEnabled?.(false);
+        logMessage("已下发：暂停自动扫图");
+      });
+    }
+
+    if (els.saveMapRobotBtn) {
+      els.saveMapRobotBtn.addEventListener("click", () => {
+        if (!connected) return;
+        const name = readSafeMapName();
+        if (!name) return;
+        els.saveMapRobotBtn.disabled = true;
+        logMessage(`正在保存地图到小车：${name}…`);
+        bridge.saveMapOnRobot?.(name, (res) => {
+          els.saveMapRobotBtn.disabled = !connected;
+          if (res?.ok) {
+            logMessage(`小车已保存地图：${res.yamlPath}`);
+          } else {
+            logMessage(`小车保存地图失败：${res?.error || "未知错误"}`);
+          }
+        });
+      });
+    }
+
+    if (els.exportMapLocalBtn) {
+      els.exportMapLocalBtn.addEventListener("click", async () => {
+        if (!mapMsgCache) {
+          logMessage("尚未收到 /map 地图数据，无法导出。");
+          return;
+        }
+        const name = readSafeMapName();
+        if (!name) return;
+        try {
+          const dataUrl = await exportGrayscalePngDataUrl();
+          const pngBlob = await (await fetch(dataUrl)).blob();
+          const yamlText = encodeOccupancyGridYaml(mapMsgCache.info, `${name}.png`);
+          triggerDownload(`${name}.png`, pngBlob);
+          triggerDownload(`${name}.yaml`, new Blob([yamlText], { type: "text/yaml;charset=utf-8" }));
+          logMessage(`已导出 ROS 地图文件：${name}.yaml 与 ${name}.png（可直接导入 editor.html）`);
+        } catch (err) {
+          logMessage(`导出 ROS 地图失败：${err.message}`);
+        }
+      });
+    }
+
+    if (els.sendMapToEditorBtn) {
+      els.sendMapToEditorBtn.addEventListener("click", async () => {
+        if (!mapMsgCache) {
+          logMessage("尚未收到 /map 地图数据，无法上传。");
+          return;
+        }
+        const name = readSafeMapName();
+        if (!name) return;
+        els.sendMapToEditorBtn.disabled = true;
+        try {
+          const dataUrl = await exportGrayscalePngDataUrl();
+          const imageBase64 = dataUrl.replace(/^data:image\/png;base64,/, "");
+          const yamlText = encodeOccupancyGridYaml(mapMsgCache.info, `${name}.png`);
+          const res = await fetch("/api/v1/map-workspace/rasters", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              yamlText,
+              imageName: `${name}.png`,
+              imageBase64,
+            }),
+          });
+          if (res.status === 401 || res.status === 403) {
+            logMessage("未检测到操作员登录会话：请先在正式门户登录，或点击「下载 ROS 地图」后在 editor.html 手动导入。");
+            return;
+          }
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(body?.error?.message || `HTTP ${res.status}`);
+          }
+          logMessage(`已上传建图至地图编辑器草稿底图（${name}.png），可打开 editor.html 绘制路网并发布。`);
+        } catch (err) {
+          logMessage(`发送到地图编辑器失败：${err.message}`);
+        } finally {
+          els.sendMapToEditorBtn.disabled = !connected;
+        }
+      });
     }
 
     els.jogPad.addEventListener("pointerdown", (event) => {

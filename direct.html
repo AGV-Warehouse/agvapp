@@ -121,6 +121,29 @@
 
         <section class="direct-card">
           <div class="card-head">
+            <h3>自动扫图与建图</h3>
+            <span id="exploreStateBadge" class="state-chip">未运行</span>
+          </div>
+          <div class="action-pair">
+            <button id="startExploreBtn" class="btn btn-primary" type="button">开始自动扫图</button>
+            <button id="pauseExploreBtn" class="btn btn-secondary" type="button">暂停扫图</button>
+          </div>
+          <p id="exploreSummary" class="card-hint">启动车端 linorobot2_mapping 后，点击「开始自动扫图」即可自主巡航建图（急停随时中断）。</p>
+          <div class="map-export-box">
+            <label class="map-name-label" for="saveMapName">
+              <span>地图名称</span>
+              <input id="saveMapName" type="text" value="site_map_v1" placeholder="site_map_v1" spellcheck="false" />
+            </label>
+            <div class="action-pair">
+              <button id="saveMapRobotBtn" class="btn btn-secondary" type="button">保存到小车</button>
+              <button id="exportMapLocalBtn" class="btn btn-secondary" type="button">下载 ROS 地图</button>
+            </div>
+            <button id="sendMapToEditorBtn" class="btn btn-secondary wide-btn" type="button">发送到地图编辑器</button>
+          </div>
+        </section>
+
+        <section class="direct-card">
+          <div class="card-head">
             <h3>小车实时状态</h3>
             <span id="robotState" class="state-chip">未连接</span>
           </div>
@@ -133,7 +156,11 @@
               <dt>车头朝向</dt>
               <dd id="headingValue">--</dd>
             </div>
-            <div class="span-2">
+            <div>
+              <dt>定位来源</dt>
+              <dd id="poseSourceValue">--</dd>
+            </div>
+            <div>
               <dt>连接来源</dt>
               <dd id="rosUrlLabel">未建立连接</dd>
             </div>

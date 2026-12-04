@@ -707,6 +707,41 @@ button[hidden] {
   overflow-wrap: anywhere;
 }
 
+.map-export-box {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  display: grid;
+  gap: 8px;
+}
+
+.map-name-label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.map-name-label input {
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.map-export-box .action-pair {
+  margin-bottom: 0;
+}
+
+.state-chip.is-paused {
+  background: #fef3c7;
+  color: #92400e;
+}
+
 /* Collapsible sections */
 .direct-collapse summary {
   display: flex;

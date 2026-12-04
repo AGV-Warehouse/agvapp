@@ -67,34 +67,37 @@ function createMockBridge() {
   const pathListeners = [];
   const connectionListeners = [];
   const statusListeners = [];
+  const exploreStatusListeners = [];
   const emitPath = (path) => pathListeners.forEach((cb) => cb(path));
   let goalCount = 0;
   let goalId = null;
   const emitStatus = (status) => goalId && statusListeners.forEach((cb) => cb({ id: goalId, status }));
+  const emitExploreStatus = (payload) => exploreStatusListeners.forEach((cb) => cb({ ...payload }));
 
   // A plain 5m x 5m room with border walls, shaped like a real nav_msgs/OccupancyGrid.
   const resolution = 0.05;
   const width = 100;
   const height = 100;
-  const data = new Int8Array(width * height).fill(0);
+  const fullData = new Int8Array(width * height).fill(0);
   for (let col = 0; col < width; col++) {
-    data[col] = 100;
-    data[(height - 1) * width + col] = 100;
+    fullData[col] = 100;
+    fullData[(height - 1) * width + col] = 100;
   }
   for (let row = 0; row < height; row++) {
-    data[row * width] = 100;
-    data[row * width + width - 1] = 100;
+    fullData[row * width] = 100;
+    fullData[row * width + width - 1] = 100;
   }
   // Test cases for map.js's wall/object detection in ?ros=mock: a chair (four
   // legs 0.45 m apart) gets an object box, a lone post stays a grey speck, and
   // a wall broken into fragments with 5 cm gaps is drawn as one wall.
   [[15, 70], [24, 70], [15, 79], [24, 79], [75, 25]].forEach(([col, row]) => {
-    data[row * width + col] = 100;
+    fullData[row * width + col] = 100;
   });
   for (let col = 55; col < 95; col += 3) {
-    data[50 * width + col] = 100;
-    data[50 * width + col + 1] = 100;
+    fullData[50 * width + col] = 100;
+    fullData[50 * width + col + 1] = 100;
   }
+  let data = new Int8Array(fullData);
   const fakeMap = {
     info: { resolution, width, height, origin: { position: { x: 0, y: 0 } } },
     data,
@@ -104,9 +107,63 @@ function createMockBridge() {
   let goalAnimation = null;
   let failTimer = null;
   let jogTimer = null;
+  let exploreTimer = null;
+  let exploreState = {
+    state: "IDLE",
+    enabled: false,
+    frontiersCount: 0,
+    activeGoal: null,
+    blacklistedCount: 0,
+    visitedGoals: 0,
+    reason: "待机",
+  };
+  let exploreStep = 0;
+  const exploreWaypoints = [
+    { x: 1.4, y: 1.4 },
+    { x: 3.6, y: 1.4 },
+    { x: 3.6, y: 3.6 },
+    { x: 1.4, y: 3.6 },
+  ];
 
-  function emitPose() {
-    poseListeners.forEach((cb) => cb({ ...pose }));
+  function emitPose(source = "amcl") {
+    poseListeners.forEach((cb) => cb({ ...pose, source }));
+  }
+
+  function revealAround(cx, cy, radiusM) {
+    const rCells = Math.ceil(radiusM / resolution);
+    const cc = Math.floor(cx / resolution);
+    const cr = Math.floor(cy / resolution);
+    for (let dr = -rCells; dr <= rCells; dr++) {
+      const rr = cr + dr;
+      if (rr < 0 || rr >= height) continue;
+      for (let dc = -rCells; dc <= rCells; dc++) {
+        const rc = cc + dc;
+        if (rc < 0 || rc >= width) continue;
+        if (Math.hypot(dc * resolution, dr * resolution) <= radiusM) {
+          const idx = rr * width + rc;
+          data[idx] = fullData[idx];
+        }
+      }
+    }
+    fakeMap.data = data;
+    mapListeners.forEach((cb) => cb({ info: fakeMap.info, data: new Int8Array(data) }));
+  }
+
+  function stopExploreTimer(nextState, reason) {
+    if (exploreTimer) {
+      clearInterval(exploreTimer);
+      exploreTimer = null;
+    }
+    if (nextState) {
+      exploreState = {
+        ...exploreState,
+        state: nextState,
+        enabled: false,
+        activeGoal: null,
+        reason: reason || exploreState.reason,
+      };
+      emitExploreStatus(exploreState);
+    }
   }
 
   function stopGoalAnimation() {
@@ -122,11 +179,12 @@ function createMockBridge() {
 
   setTimeout(() => mapListeners.forEach((cb) => cb(fakeMap)), 0);
   setTimeout(() => connectionListeners.forEach((cb) => cb(true)), 0);
+  setTimeout(() => emitExploreStatus(exploreState), 0);
 
   return {
     onPose(cb) {
       poseListeners.push(cb);
-      cb({ ...pose });
+      cb({ ...pose, source: exploreState.enabled ? "slam" : "amcl" });
     },
     onMap(cb) {
       mapListeners.push(cb);
@@ -141,8 +199,98 @@ function createMockBridge() {
     onGoalStatus(cb) {
       statusListeners.push(cb);
     },
+    onExploreStatus(cb) {
+      exploreStatusListeners.push(cb);
+      cb({ ...exploreState });
+    },
+    setExploreEnabled(enabled) {
+      if (!enabled) {
+        emitPath([]);
+        stopExploreTimer("PAUSED", "自动扫图已暂停");
+        return;
+      }
+      stopGoalAnimation();
+      if (exploreState.state === "IDLE" || exploreState.state === "COMPLETED") {
+        data = new Int8Array(width * height).fill(-1);
+        exploreStep = 0;
+        exploreState.visitedGoals = 0;
+        revealAround(pose.x, pose.y, 1.5);
+      }
+      exploreState = {
+        ...exploreState,
+        state: "EXPLORING",
+        enabled: true,
+        frontiersCount: Math.max(1, exploreWaypoints.length - exploreStep),
+        activeGoal: exploreWaypoints[Math.min(exploreStep, exploreWaypoints.length - 1)],
+        reason: "正在探索未知区域",
+      };
+      emitExploreStatus(exploreState);
+      if (exploreTimer) clearInterval(exploreTimer);
+      exploreTimer = setInterval(() => {
+        if (exploreStep >= exploreWaypoints.length) {
+          data = new Int8Array(fullData);
+          fakeMap.data = data;
+          mapListeners.forEach((cb) => cb({ info: fakeMap.info, data: new Int8Array(data) }));
+          emitPath([]);
+          exploreState = {
+            ...exploreState,
+            state: "COMPLETED",
+            enabled: false,
+            frontiersCount: 0,
+            activeGoal: null,
+            visitedGoals: exploreWaypoints.length,
+            reason: "房间前沿已全部扫描完成",
+          };
+          stopExploreTimer(null, null);
+          emitExploreStatus(exploreState);
+          return;
+        }
+        const target = exploreWaypoints[exploreStep];
+        const dx = target.x - pose.x;
+        const dy = target.y - pose.y;
+        const dist = Math.hypot(dx, dy);
+        emitPath([{ x: pose.x, y: pose.y }, target]);
+        if (dist <= 0.3) {
+          pose = { x: target.x, y: target.y, yaw: Math.atan2(dy, dx) };
+          exploreStep += 1;
+          exploreState.visitedGoals = exploreStep;
+        } else {
+          const stepM = Math.min(0.45, dist);
+          pose = {
+            x: pose.x + (dx / dist) * stepM,
+            y: pose.y + (dy / dist) * stepM,
+            yaw: Math.atan2(dy, dx),
+          };
+        }
+        revealAround(pose.x, pose.y, 1.85);
+        emitPose("slam");
+        exploreState = {
+          ...exploreState,
+          state: "EXPLORING",
+          enabled: true,
+          frontiersCount: Math.max(0, exploreWaypoints.length - exploreStep),
+          activeGoal: exploreStep < exploreWaypoints.length ? exploreWaypoints[exploreStep] : null,
+          reason: `正在前往前沿点 (${target.x.toFixed(1)}, ${target.y.toFixed(1)})`,
+        };
+        emitExploreStatus(exploreState);
+      }, 450);
+    },
+    saveMapOnRobot(mapName, cb) {
+      setTimeout(() => {
+        if (cb) {
+          cb({
+            ok: true,
+            mapName,
+            yamlPath: `mock/maps/${mapName}.yaml`,
+            pgmPath: `mock/maps/${mapName}.pgm`,
+            error: null,
+          });
+        }
+      }, 150);
+    },
     publishBoxes() {}, // the mock robot drives straight lines; nothing to avoid with
     sendGoal(x, y, yaw) {
+      stopExploreTimer("PAUSED", "手动设目标，暂停自动扫图");
       stopGoalAnimation();
       goalId = `mock-${++goalCount}`;
       emitStatus(GOAL_STATUS.EXECUTING);
@@ -174,6 +322,7 @@ function createMockBridge() {
       }, 100);
     },
     setPose(x, y, yaw) {
+      stopExploreTimer("PAUSED", "重定位后暂停自动扫图");
       stopGoalAnimation();
       pose = { x, y, yaw };
       emitPose();
@@ -197,6 +346,7 @@ function createMockBridge() {
       }
     },
     cancel(callback) {
+      stopExploreTimer("PAUSED", "已取消目标");
       stopGoalAnimation();
       emitStatus(GOAL_STATUS.CANCELED);
       emitPath([]);
@@ -216,44 +366,59 @@ function createRosBridge(url) {
   const pathListeners = [];
   const statusListeners = [];
   const connectionListeners = [];
+  const exploreStatusListeners = [];
+  let lastSlamPoseAt = 0;
 
   ros.on("connection", () => connectionListeners.forEach((cb) => cb(true)));
   ros.on("close", () => connectionListeners.forEach((cb) => cb(false)));
   ros.on("error", () => connectionListeners.forEach((cb) => cb(false)));
 
-  // --- subscriptions (Phase 1) --------------------------------------------
-  // Throttled -- every subscription costs serialization CPU on the Jetson.
+  // --- telemetry (SLAM /pose + AMCL /amcl_pose + live /map) ---------------
+  const handlePose = (message, source) => {
+    const now = Date.now();
+    if (source === "slam") {
+      lastSlamPoseAt = now;
+    } else if (now - lastSlamPoseAt < 2000) {
+      return;
+    }
+    const p = message.pose.pose;
+    const yaw = 2 * Math.atan2(p.orientation.z, p.orientation.w);
+    poseListeners.forEach((cb) => cb({ x: p.position.x, y: p.position.y, yaw, source }));
+  };
+
+  const slamPoseTopic = new ROSLIB.Topic({
+    ros,
+    name: "/pose",
+    messageType: "geometry_msgs/PoseWithCovarianceStamped",
+    throttle_rate: 200,
+  });
+  slamPoseTopic.subscribe((msg) => handlePose(msg, "slam"));
+
   const poseTopic = new ROSLIB.Topic({
     ros,
     name: "/amcl_pose",
     messageType: "geometry_msgs/PoseWithCovarianceStamped",
     throttle_rate: 200,
   });
-  poseTopic.subscribe((message) => {
-    const p = message.pose.pose;
-    const yaw = 2 * Math.atan2(p.orientation.z, p.orientation.w);
-    poseListeners.forEach((cb) => cb({ x: p.position.x, y: p.position.y, yaw }));
-  });
+  poseTopic.subscribe((msg) => handlePose(msg, "amcl"));
 
-  // Latched -- subscribe once, then drop it so it stops costing anything.
-  const mapTopic = new ROSLIB.Topic({ ros, name: "/map", messageType: "nav_msgs/OccupancyGrid" });
+  // Keep /map live (throttled) so both static AMCL maps and expanding SLAM maps stream cleanly.
+  const mapTopic = new ROSLIB.Topic({
+    ros,
+    name: "/map",
+    messageType: "nav_msgs/OccupancyGrid",
+    throttle_rate: 1500,
+  });
   mapTopic.subscribe((message) => {
     mapListeners.forEach((cb) => cb(message));
-    mapTopic.unsubscribe();
   });
 
-  // The global plan. The planner republishes it at 1 Hz while a goal is
-  // active (and not at all otherwise), so 1000 ms keeps every replan. Only
-  // x/y are kept: the message is a few hundred stamped poses.
   const planTopic = new ROSLIB.Topic({ ros, name: "/plan", messageType: "nav_msgs/Path", throttle_rate: 1000 });
   planTopic.subscribe((message) => {
     const path = message.poses.map((p) => ({ x: p.pose.position.x, y: p.pose.position.y }));
     pathListeners.forEach((cb) => cb(path));
   });
 
-  // Nav2 goal state (executing / succeeded / aborted ...). Published only when
-  // a goal changes state, so it costs nearly nothing. This is how the app
-  // learns the planner gave up -- /plan just goes quiet in that case.
   const goalStatusTopic = new ROSLIB.Topic({
     ros,
     name: "/navigate_to_pose/_action/status",
@@ -264,6 +429,45 @@ function createRosBridge(url) {
     if (latest) statusListeners.forEach((cb) => cb(latest));
   });
 
+  const exploreStatusTopic = new ROSLIB.Topic({
+    ros,
+    name: "/agv/explore/status",
+    messageType: "std_msgs/String",
+    throttle_rate: 500,
+  });
+  exploreStatusTopic.subscribe((message) => {
+    try {
+      const parsed = JSON.parse(message.data);
+      exploreStatusListeners.forEach((cb) => cb(parsed));
+    } catch (_) {}
+  });
+
+  const exploreEnableTopic = new ROSLIB.Topic({
+    ros,
+    name: "/agv/explore/enable",
+    messageType: "std_msgs/Bool",
+  });
+  const saveMapRequestTopic = new ROSLIB.Topic({
+    ros,
+    name: "/agv/save_map/request",
+    messageType: "std_msgs/String",
+  });
+  const saveMapResultTopic = new ROSLIB.Topic({
+    ros,
+    name: "/agv/save_map/result",
+    messageType: "std_msgs/String",
+  });
+  const pendingSaveCallbacks = [];
+  saveMapResultTopic.subscribe((message) => {
+    try {
+      const parsed = JSON.parse(message.data);
+      while (pendingSaveCallbacks.length) {
+        const fn = pendingSaveCallbacks.shift();
+        fn(parsed);
+      }
+    } catch (_) {}
+  });
+
   // --- publishers / services (Phase 2 + 3) --------------------------------
   const cmdVelTopic = new ROSLIB.Topic({ ros, name: "/cmd_vel", messageType: "geometry_msgs/Twist" });
   const goalTopic = new ROSLIB.Topic({ ros, name: "/goal_pose", messageType: "geometry_msgs/PoseStamped" });
@@ -272,15 +476,12 @@ function createRosBridge(url) {
     name: "/initialpose",
     messageType: "geometry_msgs/PoseWithCovarianceStamped",
   });
-  // Latched, so the robot's object_boxes node gets the list even if it starts
-  // (or finishes DDS discovery) after the app sent it.
   const boxesTopic = new ROSLIB.Topic({
     ros,
     name: "/object_boxes",
     messageType: "std_msgs/Float32MultiArray",
     latch: true,
   });
-  // Hidden from `ros2 service list` (the _action/ name component), but callable.
   const cancelService = new ROSLIB.Service({
     ros,
     name: "/navigate_to_pose/_action/cancel_goal",
@@ -294,23 +495,13 @@ function createRosBridge(url) {
     });
   }
 
-  // Advertise every command topic NOW rather than on first publish.
-  // roslibjs otherwise advertises lazily, and rosbridge's freshly created DDS
-  // publisher needs discovery time to match its subscribers -- the first
-  // message published in that window is silently lost. For a one-shot
-  // interaction like Set Pose, the lost message IS the interaction.
-  // (Observed live: first /initialpose after advertise dropped, later ones
-  // accepted.) roslibjs queues these until the socket opens, so calling
-  // immediately is safe.
   cmdVelTopic.advertise();
   goalTopic.advertise();
   initialPoseTopic.advertise();
   boxesTopic.advertise();
+  exploreEnableTopic.advertise();
+  saveMapRequestTopic.advertise();
 
-  // Stamp 0 is deliberate: tf2 reads time 0 as "latest available transform",
-  // which avoids goals being rejected for clock skew between the tablet and
-  // the robot. Do not substitute Date.now() here. (No `seq` -- that field
-  // doesn't exist in ROS 2 std_msgs/Header.)
   const zeroStampHeader = () => ({ stamp: { sec: 0, nanosec: 0 }, frame_id: "map" });
 
   let jogTimer = null;
@@ -320,8 +511,6 @@ function createRosBridge(url) {
       clearInterval(jogTimer);
       jogTimer = null;
     }
-    // Explicit zeros, repeated -- a single stop packet lost on 2.4GHz WiFi
-    // must not leave the robot driving until the firmware watchdog trips.
     for (let i = 0; i < JOG_STOP_REPEATS; i++) {
       cmdVelTopic.publish(twist(0, 0));
     }
@@ -342,6 +531,28 @@ function createRosBridge(url) {
     },
     onGoalStatus(cb) {
       statusListeners.push(cb);
+    },
+    onExploreStatus(cb) {
+      exploreStatusListeners.push(cb);
+    },
+    setExploreEnabled(enabled) {
+      exploreEnableTopic.publish(new ROSLIB.Message({ data: Boolean(enabled) }));
+    },
+    saveMapOnRobot(mapName, cb) {
+      let settled = false;
+      const done = (res) => {
+        if (settled) return;
+        settled = true;
+        if (cb) cb(res);
+      };
+      const timer = setTimeout(() => {
+        done({ ok: false, mapName, error: "车端未启动 agv_map_saver 或响应超时 (15s)" });
+      }, 15000);
+      pendingSaveCallbacks.push((res) => {
+        clearTimeout(timer);
+        done(res);
+      });
+      saveMapRequestTopic.publish(new ROSLIB.Message({ data: String(mapName || "") }));
     },
     publishBoxes(rects) {
       boxesTopic.publish(new ROSLIB.Message({ layout: { dim: [], data_offset: 0 }, data: rects }));
