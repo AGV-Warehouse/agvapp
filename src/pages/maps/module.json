@@ -1,0 +1,33 @@
+{
+  "id": "pkg.maps_scenes",
+  "name": "场景搭建与 ROS 地图工作区",
+  "category": "feature_package",
+  "safetyClass": "SAFE_SUPERVISED",
+  "entry": "index.html#/maps",
+  "mutuallyExclusiveWith": [],
+  "assets": [
+    "editor.html",
+    "editor.js",
+    "editor.css",
+    "example.html",
+    "scene-builder.html",
+    "src/pages/maps/scene-history-ui.js",
+    "src/pages/maps/scene-library.js",
+    "src/pages/maps/scene-builder/canvas.js",
+    "src/pages/maps/scene-builder/clearance-ui.js",
+    "src/pages/maps/scene-builder/controller.js",
+    "src/pages/maps/scene-builder/example.js",
+    "src/pages/maps/scene-builder/floorplan-geometry.js",
+    "src/pages/maps/scene-builder/floorplan-layer.js",
+    "src/pages/maps/scene-builder/floorplan-ui.js",
+    "src/pages/maps/scene-builder/generation-ui.js",
+    "src/pages/maps/scene-builder/model.js",
+    "src/pages/maps/scene-builder/network-model.js",
+    "src/pages/maps/scene-builder/network-ui.js",
+    "src/pages/maps/scene-builder/publication-ui.js",
+    "src/pages/maps/scene-builder/styles.css",
+    "src/pages/maps/scene-builder/workcell-model.js",
+    "src/pages/maps/scene-builder/workcell-ui.js",
+    "src/pages/maps/scene-builder/workspace.js"
+  ]
+}

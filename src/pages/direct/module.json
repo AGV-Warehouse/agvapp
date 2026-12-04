@@ -1,0 +1,16 @@
+{
+  "id": "mode.direct_rosbridge",
+  "name": "单机直连与遥控模式 (rosbridge)",
+  "category": "control_mode",
+  "safetyClass": "UNSAFE_DIRECT",
+  "entry": "direct.html",
+  "mutuallyExclusiveWith": ["mode.fleet_safe"],
+  "assets": [
+    "direct.html",
+    "src/pages/direct/bridge.js",
+    "src/pages/direct/direct-app.js",
+    "src/pages/direct/direct.css",
+    "src/pages/direct/map.js",
+    "vendor/roslib.min.js"
+  ]
+}

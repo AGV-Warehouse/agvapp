@@ -3860,3 +3860,119 @@ table th{font-size:11px}table td{font-size:13px}
   font-size: 12px;
   margin: 4px 0;
 }
+.modules-panel {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #dce5f0;
+  display: grid;
+  gap: 12px;
+}
+.modules-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.modules-header h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.modules-header p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #53657e;
+}
+.modules-section h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #364961;
+}
+.modules-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+.module-card {
+  border: 1px solid #dce5f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #f9fbfd;
+  display: grid;
+  gap: 6px;
+}
+.module-card.is-off {
+  opacity: 0.72;
+  background: #f4f6f8;
+}
+.module-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.module-card p {
+  margin: 0;
+  font-size: 12px;
+  color: #53657e;
+}
+.module-card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.module-id {
+  font-size: 11px;
+  color: #6b7d94;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.module-state-tag {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #e8eef6;
+  color: #334e68;
+}
+.module-safety-pill {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.module-safety-pill.tone-safe {
+  background: #dff5ec;
+  color: #0c6b4d;
+}
+.module-safety-pill.tone-sim {
+  background: #e0edff;
+  color: #1d4ed8;
+}
+.module-safety-pill.tone-readonly {
+  background: #eef2f6;
+  color: #475569;
+}
+.module-safety-pill.tone-unsafe {
+  background: #ffe6e3;
+  color: #b91c1c;
+}
+.editor-vehicle-export-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.editor-vehicle-export-fields label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: #53657e;
+}
+.editor-vehicle-export-fields input {
+  padding: 6px 8px;
+  border: 1px solid #cad6e6;
+  border-radius: 6px;
+  font-size: 13px;
+}

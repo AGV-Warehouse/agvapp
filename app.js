@@ -1320,6 +1320,7 @@ function setView(view, updateHash = true) {
   if (view === "orders" || view === "activity") setDataTab(view);
   const vehiclesPanel = document.querySelector(".vehicles-panel");
   if (vehiclesPanel) vehiclesPanel.hidden = route !== "fleet";
+  if (route === "fleet") renderModulesPanel();
   $("mapsWorkspace").hidden = route !== "maps";
   if(route!=="simulation"&&replayActive)replayView?.close();
   $("simulationWorkspace").hidden = route !== "simulation";
@@ -2058,7 +2059,74 @@ async function loadBackground() {
     log("导航底图不可用。 " + error.message, true);
   }
 }
+var moduleCatalog = null;
+function ensureModuleCatalog() {
+  if (!moduleCatalog && window.PortalModules) {
+    moduleCatalog = new window.PortalModules.ModuleRegistry();
+  }
+  return moduleCatalog;
+}
+function renderModulesPanel() {
+  const host = $("modulesPanel");
+  const catalog = ensureModuleCatalog();
+  if (!host || !catalog) return;
+  const list = catalog.list();
+  const kernel = catalog.kernel || {};
+  const controlModes = list.filter((m) => m.kind === "control_mode");
+  const packages = list.filter((m) => m.kind !== "control_mode");
+  const safetyClassBadge = (cls) => {
+    const label = window.PortalModules.safetyLabel(cls);
+    const tone = String(cls || "").startsWith("UNSAFE") ? "unsafe" : cls === "SIM_ISOLATED" ? "sim" : cls === "READ_ONLY" ? "readonly" : "safe";
+    return `<span class="module-safety-pill tone-${tone}" title="${esc(cls || "")}">${esc(label)}</span>`;
+  };
+  const entryLink = (m) => {
+    if (!m.clientEntry) return "";
+    const href = m.clientEntry.startsWith("#") ? "./" + m.clientEntry : m.clientEntry;
+    const label = m.id === "mode.direct_rosbridge" ? "打开直连遥控" : "打开入口";
+    return `<a class="button button-small button-quiet" href="${esc(href)}">${label}</a>`;
+  };
+  host.innerHTML =
+    `<div class="modules-header">` +
+      `<div><h3>内核与功能模块</h3><p>内核：${esc(kernel.name || "Fleetserver + openTCS")} ${esc(kernel.opentcsVersion || "7.5.0")} · 每个功能与操控模式保持独立接口与安全隔离。</p></div>` +
+      `<button type="button" class="button button-small" id="refreshModulesBtn">刷新模块</button>` +
+    `</div>` +
+    `<div class="modules-section"><h4>操控模式（互斥切换）</h4><div class="modules-grid">${controlModes
+      .map(
+        (m) =>
+          `<div class="module-card ${m.enabled ? "is-on" : "is-off"}">` +
+            `<div class="module-card-top"><strong>${esc(m.name)}</strong>${safetyClassBadge(m.safetyClass)}</div>` +
+            `<p>${esc(m.description || "")}</p>` +
+            `<div class="module-card-foot"><span class="module-id">${esc(m.id)}${m.mutuallyExclusiveWith?.length ? " · 互斥：" + esc(m.mutuallyExclusiveWith.join(", ")) : ""}</span>${entryLink(m)}</div>` +
+          `</div>`,
+      )
+      .join("")}</div></div>` +
+    `<div class="modules-section"><h4>模块化功能包</h4><div class="modules-grid">${packages
+      .map(
+        (m) =>
+          `<div class="module-card ${m.enabled ? "is-on" : "is-off"}">` +
+            `<div class="module-card-top"><strong>${esc(m.name)}</strong><span class="module-state-tag">${m.enabled ? "已启用" : "未启用"}</span></div>` +
+            `<div class="module-card-meta">${safetyClassBadge(m.safetyClass)}</div>` +
+            `<p>${esc(m.description || "")}</p>` +
+            `<div class="module-card-foot"><span class="module-id">${esc(m.id)}</span>${entryLink(m)}</div>` +
+          `</div>`,
+      )
+      .join("")}</div></div>`;
+  const btn = $("refreshModulesBtn");
+  if (btn) btn.onclick = () => loadModules();
+}
+async function loadModules() {
+  const catalog = ensureModuleCatalog();
+  if (!catalog) return;
+  try {
+    const payload = await api.request("modules");
+    catalog.mergeBackend(payload);
+  } catch (_) {
+    // Keep built-in frontend module descriptor list if backend /modules is unavailable.
+  }
+  renderModulesPanel();
+}
 loadBackground();
+loadModules();
 function includeStoredUpdateBlockers() {
   return api.authorized || !api.portalSessionURL?.() || api.hasSubmittedInTab?.() === true;
 }

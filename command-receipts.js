@@ -54,6 +54,24 @@
           if(error) evidence.append(el("p",`${label}：${error.code || "ERROR"} / ${error.message}`));
         const refresh = el("button", "查询原始回执"); refresh.type = "button"; refresh.disabled = working || !state.authorized;
         refresh.onclick = () => query(record.envelope.requestId); article.append(refresh);
+        if (record.queryError?.code === "RECEIPT_NOT_FOUND" || record.queryError?.status === 404) {
+          const dismiss = el("button", "移除已失效本地记录");
+          dismiss.type = "button";
+          dismiss.disabled = working;
+          dismiss.onclick = async () => {
+            working = true;
+            try {
+              await api.dismissNotFoundReceipt(record.envelope.requestId);
+              message = "已移除经服务端核实失效（404）的本地记录。";
+            } catch (err) {
+              message = `${err.code || "ERROR"}: ${err.message}`;
+            } finally {
+              working = false;
+              render();
+            }
+          };
+          article.append(dismiss);
+        }
       }
       const status = el("p", message); status.setAttribute("role", "status"); container.append(status);
     }

@@ -1,0 +1,13 @@
+{
+  "id": "pkg.simulation",
+  "name": "隔离仿真工作台",
+  "category": "runtime_mode",
+  "safetyClass": "SIM_ISOLATED",
+  "entry": "index.html#/simulation",
+  "mutuallyExclusiveWith": [],
+  "assets": [
+    "src/pages/simulation/environment-ui.js",
+    "src/pages/simulation/fault-ui.js",
+    "src/pages/simulation/overview-video.js"
+  ]
+}

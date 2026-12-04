@@ -427,6 +427,22 @@
       try {return await (root.navigator?.locks?.request ? root.navigator.locks.request("fleet-command:"+this.scope,run) : run());}
       finally {this.receiptOperations--;}
     }
+    async dismissNotFoundReceipt(requestId) {
+      if(!identifier(requestId)) throw this.failure("Invalid request ID","INVALID_REQUEST_ID",422,requestId);
+      const run=async()=>{
+        if(!this.load()) throw this.failure(this.storageError,"STORAGE_UNAVAILABLE");
+        const idx=this.records.findIndex(r=>r.envelope.requestId===requestId);
+        if(idx<0) return false;
+        const rec=this.records[idx];
+        if(rec.queryError?.code!=="RECEIPT_NOT_FOUND" && rec.queryError?.status!==404)
+          throw this.failure("仅可移除已向服务端核实为不存在（404）的过期本地记录","RECEIPT_STILL_ACTIVE",409,requestId);
+        this.records.splice(idx,1);
+        if(root.navigator?.locks?.request) this.save();
+        else this.emit();
+        return true;
+      };
+      return await (root.navigator?.locks?.request ? root.navigator.locks.request("fleet-command:"+this.scope,run) : run());
+    }
     async queryOrder(orderId) { this.requireAuthorization(); if(!/^fleet-[a-f0-9]{32}$/.test(orderId)) throw this.failure("Only gateway order IDs can be queried","INVALID_ORDER_ID",422);return this.request("orders/"+encodeURIComponent(orderId)); }
     async start() {
       if(!this.deploymentConfirmed) await this.confirmDeployment();

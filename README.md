@@ -12,7 +12,7 @@
 - 界面采用地图工作台、车辆列表/属性、订单表与会话活动记录；手机和平板自动调整布局。
 - `/api/v1/model` 提供真实 openTCS 路网（米）；空内核显示空模型，不渲染示意仓库。
 - 地图支持平移/缩放/图层开关、点/路径/站点/车辆选择。显示路网不会自动授权路线。
-- [接口合同](docs/ros-bridge-contract.md)。
+- [接口合同](docs/ros-bridge-contract.md) | [Windows/Ubuntu 服务器与实车联调指南](docs/WINDOWS_WSL_FLEET_SETUP.md)。
 
 发布时可以由同源入口部署静态 APP 与 Server，也可以把本仓库声明的静态文件打包进 Host：在独立 `Fleetserver` 仓库运行 `python tools/package_web.py ../agvapp`。这不合并源码或 Git 仓库。APP 不能通过直接打开本地 index.html 使用。
 
@@ -37,4 +37,6 @@ node --test tests/*.test.cjs
 
 `editor.html` 提供独立的草稿地图工作区：原始 ROS YAML + PGM/PNG 导入、正确的 origin/yaw 米制叠图、点/直线路径/NOP 站点/交通块编辑、撤销/重做、版本保存、结构校验和便携 bundle / openTCS REST JSON 导出。工作区 API 为 `/api/v1/map-workspace`，要求 operator key，保存不会发布到在线内核。导出的 JSON 是新拓扑，不包含车辆、包络和驱动属性，不能直接覆盖运行模型。通用地图分发与 REAL 发布仍不支持；当前隔离 SIM 切片的范围见上述发布协议。
 
-Host 默认随附的 ROS 栅格底图通过只读 `/api/v1/map-background` 免登录显示在首页及 Map editor；实时调度路网仍来自 openTCS。连接 operator 后自动恢复该地图已保存的默认草稿。其他上传地图/保存草稿保持受保护。
+- `editor.html`：`SAFE_SUPERVISED` 地图草稿工作区（支持原始 ROS 地图导入、含车辆 openTCS REST JSON 导出及显式开启 Hub 模式时的草稿直推）。
+- `direct.html`：独立隔离的 `UNSAFE_DIRECT`（rosbridge 直控/单机遥控）调试页，与正式调度门户 `index.html` 物理分离；仅可在无 `fleet_bridge` / openTCS 接入时使用，禁止在生产调度现场同时运行。
+- Host 默认随附的 ROS 栅格底图通过只读 `/api/v1/map-background` 免登录显示在首页及 Map editor；实时调度路网仍来自 openTCS。连接 operator 后自动恢复该地图已保存的默认草稿。其他上传地图/保存草稿保持受保护。
