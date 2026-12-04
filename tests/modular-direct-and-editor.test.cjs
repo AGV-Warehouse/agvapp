@@ -172,3 +172,15 @@ test("direct console helpers normalize IP/URL inputs and localize navigation sta
   assert.match(yamlText, /resolution: 0\.05/);
   assert.match(yamlText, /origin: \[-1, -2, 0\.0\]/);
 });
+
+test("tools/serve_direct.py only exposes allowlisted direct assets on disk", () => {
+  const src = fs.readFileSync(path.join(ROOT, "tools", "serve_direct.py"), "utf8");
+  const match = src.match(/DIRECT_ALLOWLIST\s*=\s*\(([\s\S]*?)\)/);
+  assert.ok(match);
+  const items = Array.from(match[1].matchAll(/'([^']+)'/g)).map((m) => m[1]);
+  assert.ok(items.includes("direct.html"));
+  assert.ok(!items.includes("index.html"));
+  for (const rel of items) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), `serve_direct allowlist file missing: ${rel}`);
+  }
+});

@@ -12,7 +12,7 @@
 - 界面采用地图工作台、车辆列表/属性、订单表与会话活动记录；手机和平板自动调整布局。
 - `/api/v1/model` 提供真实 openTCS 路网（米）；空内核显示空模型，不渲染示意仓库。
 - 地图支持平移/缩放/图层开关、点/路径/站点/车辆选择。显示路网不会自动授权路线。
-- [接口合同](docs/ros-bridge-contract.md) | [Windows/Ubuntu 服务器与实车联调指南](docs/WINDOWS_WSL_FLEET_SETUP.md)。
+- [接口合同](docs/ros-bridge-contract.md) | [Windows/Ubuntu 服务器与实车联调指南](docs/WINDOWS_WSL_FLEET_SETUP.md) | [模块化前端架构与修改指南](docs/PACKAGE_ARCHITECTURE.md)。
 
 发布时可以由同源入口部署静态 APP 与 Server，也可以把本仓库声明的静态文件打包进 Host：在独立 `Fleetserver` 仓库运行 `python tools/package_web.py ../agvapp`。这不合并源码或 Git 仓库。APP 不能通过直接打开本地 index.html 使用。
 
