@@ -637,13 +637,6 @@ select {
 /* Real mode also has three panels (status / map actions / jog), so the
    default 3-column control grid and span-3 log panel both still apply. */
 
-.map-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 14px 0 8px;
-}
-
 .mode-button {
   display: grid;
   gap: 2px;
@@ -919,4 +912,32 @@ button:disabled {
   .mode-real .control-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* Map actions sit directly above the map, so arming one never means scrolling
+   away from the map (the controls drop below it on narrow screens). */
+.mode-real .map-action-bar.real-only {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.map-action-bar .mode-button {
+  min-width: 130px;
+}
+
+.map-action-bar .secondary-button {
+  min-height: 56px;
+}
+
+.map-action-bar .hint {
+  flex: 1 1 200px;
+  margin: 0;
+}
+
+/* Sliders are dragged with a finger on the tablet: give them a real target. */
+.detect-row input {
+  height: 32px;
 }

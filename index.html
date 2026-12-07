@@ -96,6 +96,19 @@
             </div>
           </div>
 
+          <div class="map-action-bar real-only">
+            <button id="armSetPose" class="mode-button" type="button">
+              Set Pose
+              <small>fix localization</small>
+            </button>
+            <button id="armSendGoal" class="mode-button" type="button">
+              Send Goal
+              <small>drive there</small>
+            </button>
+            <button id="cancelGoalButton" class="secondary-button" type="button">Cancel Goal</button>
+            <p id="mapActionHint" class="hint">Pick an action, then tap the map and drag to aim.</p>
+          </div>
+
           <div class="warehouse-map" id="warehouseMap">
             <div class="mock-only">
               <div class="zone receiving">Receiving</div>
@@ -182,25 +195,6 @@
               <button data-command="right" title="Turn right">&rarr;</button>
               <button data-command="backward" title="Reverse">&darr;</button>
             </div>
-          </section>
-
-          <section class="panel real-only">
-            <div class="section-title">
-              <h3>Map Actions</h3>
-              <span>tap + drag</span>
-            </div>
-            <div class="map-actions">
-              <button id="armSetPose" class="mode-button" type="button">
-                Set Pose
-                <small>fix localization</small>
-              </button>
-              <button id="armSendGoal" class="mode-button" type="button">
-                Send Goal
-                <small>drive there</small>
-              </button>
-            </div>
-            <button id="cancelGoalButton" class="secondary-button wide" type="button">Cancel Goal</button>
-            <p id="mapActionHint" class="hint">Pick an action, then tap the map and drag to aim.</p>
           </section>
 
           <section class="panel manual-panel real-only">

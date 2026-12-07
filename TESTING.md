@@ -103,3 +103,18 @@ Verified 2026-11-05 in headless Chromium: `?ros=mock`, the repo's
 rebuilt from a screenshot of the live map (11 walls, 11 objects, no box over
 open floor). Not yet checked against the live `/map` itself (step 4).
 
+
+## 4. Map actions above the map
+
+**What changed (2026-12-07):** Set Pose, Send Goal and Cancel Goal moved out of
+the right-hand "Map Actions" panel into a bar directly above the map, so
+arming an action never means scrolling away from the map (below 980 px wide
+the panels sit under it). That also moves Map Detection one panel up, and its
+sliders are taller for finger dragging. No behaviour change: same buttons,
+same tap-and-drag gesture, still one-shot.
+
+**Pass:** open `?ros=mock`. The three buttons sit above the map at every
+width; Send Goal then a tap on the map drives the mock robot there.
+
+Verified 2026-12-07 in headless Chromium at 1440x900, 800x1100 and phone
+width. Not checked on the operator tablet or the live robot.
