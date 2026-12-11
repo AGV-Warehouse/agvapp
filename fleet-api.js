@@ -56,9 +56,10 @@
     }
     if(command.type==="init_position") {
       const keys=Object.keys(command);
-      return keys.length===7 && ["type","robotId","x","y","theta","mapId","lastNodeId"].every(k=>k in command) &&
+      // mapId is optional: the gateway then sends the robot's configured map id.
+      return keys.length===("mapId" in command?7:6) && ["type","robotId","x","y","theta","lastNodeId"].every(k=>k in command) &&
         identifier(command.robotId) && Number.isFinite(command.x) && Number.isFinite(command.y) && Number.isFinite(command.theta) &&
-        identifier(command.mapId) && identifier(command.lastNodeId);
+        (!("mapId" in command) || identifier(command.mapId)) && identifier(command.lastNodeId);
     }
     if(command.type==="acknowledge_alert") return Object.keys(command).length===2 && typeof command.alertId==="string" && /^[A-Z_]{3,32}:[A-Za-z0-9_.:-]{1,160}$/.test(command.alertId);
     if(command.type==="cancel_order") return Object.keys(command).length===2 && typeof command.orderId==="string" && /^(?:fleet|queue)-[a-f0-9]{32}$/.test(command.orderId);
@@ -519,7 +520,7 @@
       return this.command(cmd);
     }
     initPosition({ robotId, x, y, theta, mapId, lastNodeId }) {
-      return this.command({ type: "init_position", robotId, x, y, theta, mapId, lastNodeId });
+      return this.command({ type: "init_position", robotId, x, y, theta, ...(mapId === undefined ? {} : { mapId }), lastNodeId });
     }
     requestFactsheet(robotId) { return this.command({ type: "request_factsheet", robotId }); }
     stopCharging(robotId) { return this.command({ type: "stop_charging", robotId }); }

@@ -82,7 +82,7 @@ test('full hash verification serves offline generation; install never activates 
  assert.equal(await (await h.request('/?view=map')).text(),'<html>generation '+A+'</html>');
  assert.equal(h.skipped,0);
  assert.equal((await h.message('PORTAL_STATUS')).ok,true);
- for(const path of ['/api/v1/history/tasks','/sim-viewer/']){
+ for(const path of ['/api/v1/history/tasks','/sim-viewer/','/manual/','/manual','/manual/app.js']){
   h.events.fetch({request:{url:origin+path,method:'GET'},respondWith:()=>assert.fail('API/viewer remain network-only')});
  }
  h.events.fetch({request:{url:origin+'/api/v1/sim-runs',method:'POST'},respondWith:()=>assert.fail('control traffic')});

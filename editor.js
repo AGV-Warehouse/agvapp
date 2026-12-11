@@ -282,8 +282,8 @@
       point:
         "点击放置点位；可在属性中输入精确的世界坐标。",
       path: pathStart
-        ? `已选起点 ${pathStart}，请选择终点。路线为单向。`
-        : "依次选择起点和终点；路线为单向。",
+        ? `已选起点 ${pathStart}，请选择终点。将自动创建往返两条路线。`
+        : "依次选择起点和终点；自动创建往返两条路线（删除其中一条即为单向）。",
       station: "选择停车点位，关联一个 NOP 停车工位。",
     }[mode];
     // Marker size follows what is on screen: a tall map is scaled by its height, not camera.w.
@@ -383,7 +383,7 @@
       )}</select></label><p class="property-description">停车工位操作为 NOP，不执行装卸或外设控制。</p>`;
     if (selected?.kind === "blocks" && item)
       html += `<label>通行区成员<select name="members" multiple size="7">${[...draft.points, ...draft.paths].map((v) => `<option value="${esc(v.id)}" ${item.members.includes(v.id) ? "selected" : ""}>${esc(v.id)}</option>`).join("")}</select></label><p class="property-description">仅允许单车占用。按住 Ctrl / Cmd 可选择多个资源；实际净空需单独复核。</p>`;
-    html = `<form id="propertyForm" class="property-form">${html}<button class="button" type="submit">应用属性</button></form>`;
+    html = `<form id="propertyForm" class="property-form">${html}<button class="button" type="submit">应用属性</button>${item ? `<button id="deleteFromPanel" class="button" type="button">删除${esc(kindLabels[selected.kind])} ${esc(item.id)}</button>` : ""}</form>`;
     if (!item && raster)
       html += `<section class="raster-info"><h3>ROS 地图背景</h3><dl><dt>图片</dt><dd>${esc(raster.originalImage || raster.image || raster.source || "发布环境占据图")}</dd><dt>栅格尺寸</dt><dd>${raster.width} × ${raster.height}</dd><dt>分辨率</dt><dd>${raster.resolution} 米 / 栅格</dd><dt>原点与偏航角</dt><dd>${raster.origin.map((v) => Number(v).toFixed(3)).join(", ")}</dd><dt>模式 / 反相值</dt><dd>${esc(raster.mode)} / ${raster.negate}</dd><dt>空闲 / 占据阈值</dt><dd>${raster.free_thresh} / ${raster.occupied_thresh}</dd></dl><label>背景不透明度<input id="rasterOpacity" type="range" min="0" max="1" step="0.05" value="${$("rasterImage").style.opacity || 0.75}"></label><button id="detachRaster" class="button" type="button">移除背景关联</button></section>`;
     if (!item && identifier)
@@ -398,6 +398,19 @@
         toast(errorMessage(e));
       }
     };
+    // Apply on change too: typed X/Y were silently dropped when Save was clicked without 应用属性.
+    $("propertyForm").onchange = (event) => {
+      try {
+        applyProperties(new FormData(event.currentTarget));
+      } catch (e) {
+        toast(errorMessage(e));
+      }
+    };
+    // Empty traffic zones are not drawn on the canvas, so the toolbar ⌫ was easy to miss.
+    if ($("deleteFromPanel"))
+      $("deleteFromPanel").onclick = () => {
+        if (!busy) removeSelected();
+      };
     if ($("rasterOpacity"))
       $("rasterOpacity").oninput = (e) =>
         ($("rasterImage").style.opacity = e.target.value);
@@ -1011,26 +1024,22 @@
         render();
         return;
       }
-      if (
-        pathStart === id ||
-        draft.paths.some((p) => p.source === pathStart && p.target === id)
-      ) {
-        toast(
-          "请选择不同的终点，且不要与已有的单向路线重复。",
-        );
+      // openTCS paths are one-way and the robot only drives forward, so a lane is a pair of opposite paths.
+      const exists = (a, b) => draft.paths.some((p) => p.source === a && p.target === b);
+      const missing = [[pathStart, id], [id, pathStart]].filter(([a, b]) => !exists(a, b));
+      if (pathStart === id || !missing.length) {
+        toast("请选择不同的终点；这两个点位之间的双向路线已存在。");
         return;
       }
       edit(() => {
-        const name = nextId("R");
-        draft.paths.push({
-          id: name,
-          source: pathStart,
-          target: id,
-          maxVelocity: 0.05,
-          locked: false,
-        });
+        let first = null;
+        for (const [source, target] of missing) {
+          const name = nextId("R");
+          draft.paths.push({ id: name, source, target, maxVelocity: 0.05, locked: false });
+          first ??= name;
+        }
         pathStart = null;
-        selected = { kind: "paths", id: name };
+        selected = { kind: "paths", id: first };
       });
     } else if (kind === "points" && mode === "station")
       edit(() => {

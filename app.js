@@ -1597,15 +1597,21 @@ document.addEventListener("click", (event) => {
       const x = Number.isFinite(robot.x) ? robot.x : pt?.x;
       const y = Number.isFinite(robot.y) ? robot.y : pt?.y;
       if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("车辆坐标未知，无法重定位。");
+      // After manual driving the last reported point is stale: report the nearest route point instead.
+      // The gateway's start-offset limit (= bridge rejoin_radius_m); dispatch drives the rest of the way.
+      const limit = Number(api.capabilities?.startOffsetLimitM) || 0.12;
+      const nearest = (model?.points || []).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
+        .map((p) => ({ id: p.id, d: Math.hypot(p.x - x, p.y - y) })).sort((a, b) => a.d - b.d)[0];
+      if (!nearest || nearest.d > limit) throw new Error(`车辆距最近的路线点${nearest ? ` ${nearest.id} ${nearest.d.toFixed(2)} m` : ""}超过 ${limit.toFixed(2)} m，请先手动开到路线点附近再重定位。`);
       await api.initPosition({
         robotId: id,
         x,
         y,
         theta: Number.isFinite(robot.yaw) ? robot.yaw : 0,
-        mapId: (model?.name && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(model.name)) ? model.name : "map",
-        lastNodeId: robot.location,
+        // No mapId: the openTCS model name (e.g. map_new) is not the robot's map id; the gateway sends its configured one.
+        lastNodeId: nearest.id,
       });
-      notify(`已向 ${id} 发送点位 ${robot.location} 重定位指令。`);
+      notify(`已向 ${id} 发送点位 ${nearest.id} 重定位指令（距该点 ${nearest.d.toFixed(2)} m）。`);
     }
   });
 });
@@ -1616,7 +1622,8 @@ $("manualMode").addEventListener("click", () => {
   action(async () => {
     try {
       const grant = await api.manualAccess();
-      const url = new URL(grant.url, location.origin);
+      // The ROS 2 console (WASD, live SLAM map). The grant's cookie (path /manual) still authorizes its rosbridge.
+      const url = new URL("/direct.html", location.origin);
       url.searchParams.set("ros", new URL(grant.rosbridge, location.origin.replace(/^https:/, "wss:")).href);
       if (tab) { tab.opener = null; tab.location.href = url.href; } else location.assign(url.href);
     } catch (error) {

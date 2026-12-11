@@ -261,3 +261,12 @@ test('queued dispatch, transport orders, queue cancel, station confirm and alert
   await assert.rejects(api.transport({steps:[{station:'S-1',action:'move'}],whenBusy:'invalid'}),/Invalid command/);
   await assert.rejects(api.cancel('bad-id'),/Invalid command/);
 });
+test('init_position without mapId is sent and leaves the map id to the gateway',async()=>{
+  let body;
+  const scope=context(async(url,options)=>{body=JSON.parse(options.body);return {ok:true,json:async()=>({status:'ACCEPTED',result:{}})};});
+  const api=new scope.FleetAPI(()=>{},()=>{});api.key='k';api.configureDeployment({});api.authorized=true;
+  await api.initPosition({robotId:'AGV-01',x:0.42,y:-0.69,theta:0,lastNodeId:'P-START'});
+  assert.deepEqual(body.command,{type:'init_position',robotId:'AGV-01',x:0.42,y:-0.69,theta:0,lastNodeId:'P-START'});
+  await api.initPosition({robotId:'AGV-01',x:0.42,y:-0.69,theta:0,mapId:'map',lastNodeId:'P-START'});
+  assert.equal(body.command.mapId,'map');
+});

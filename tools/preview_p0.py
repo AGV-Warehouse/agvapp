@@ -14,6 +14,9 @@ from datetime import datetime, timezone, timedelta
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
+import struct
+import zlib
 import re
 from pathlib import Path
 import threading
@@ -22,9 +25,26 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = ("empty", "offline", "unknown", "accepted", "failed", "unauth", "conflict", "missing", "rejected", "dispatching")
-ASSETS = frozenset({"index.html", "app.js", "fleet-api.js", "portal-state.js", "command-receipts.js", "styles.css",
-                    "editor.html", "editor.js", "editor.css", "icon.svg", "manifest.webmanifest", "sw.js"})
+ASSETS = frozenset(json.loads((ROOT/"web-assets.json").read_text(encoding="utf-8")))  # same allowlist the host packages
 FIXTURE_KEY = "fixture-only-key"
+
+
+def load_ros_map(path):
+    """nav_msgs/OccupancyGrid JSON (as rosbridge publishes it) -> (map-background metadata, PNG bytes)."""
+    grid = json.loads(Path(path).read_text(encoding="utf-8"))
+    info, cells = grid["info"], grid["data"]
+    w, h = info["width"], info["height"]
+    assert len(cells) == w*h, "OccupancyGrid data length does not match width*height"
+    q = info["origin"]["orientation"]
+    shade = lambda v: 205 if v < 0 else 255 - round(min(v, 100)*2.55)  # map_server trinary colours
+    # grid row 0 is the bottom (min y); PNG row 0 is the top
+    raw = b"".join(b"\x00" + bytes(shade(v) for v in cells[r*w:(r+1)*w]) for r in range(h-1, -1, -1))
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t+d))
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    meta = {"name": Path(path).stem, "resolution": info["resolution"], "width": w, "height": h,
+            "origin": [info["origin"]["position"]["x"], info["origin"]["position"]["y"], 2*math.atan2(q["z"], q["w"])],
+            "imageUrl": "/api/v1/map-background/image.png"}
+    return meta, png
 
 
 def timestamp():
@@ -113,7 +133,7 @@ class Fixture:
             return (202 if status in {"UNKNOWN", "DISPATCHING"} else 200), copy.deepcopy(receipt)
 
 
-def handler_class(fixture):
+def handler_class(fixture, ros_map=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             # No headers, request bodies or credentials enter fixture logs.
@@ -132,7 +152,8 @@ def handler_class(fixture):
 
         def authorized(self, fixture_control=False):
             origin = self.headers.get("Origin")
-            if origin and origin not in {"http://127.0.0.1:"+str(self.server.server_port), "http://localhost:"+str(self.server.server_port)}:
+            port = str(self.server.server_port)
+            if origin and origin not in {"http://127.0.0.1:"+port, "http://localhost:"+port, "http://"+self.server.server_address[0]+":"+port}:
                 self.send(403, fault("ORIGIN_DENIED", "Fixture accepts same-origin requests only"))
                 return False
             if (fixture.scenario == "unauth" and not fixture_control) or self.headers.get("X-Fleet-Key") != FIXTURE_KEY:
@@ -190,7 +211,9 @@ def handler_class(fixture):
                     "paths": [] if empty else [{"id": "P-A--P-B", "source": "P-A", "target": "P-B", "locked": False, "length": 2., "maxVelocity": .05, "connectionType": "DIRECT", "controlPoints": []}],
                     "stations": [] if empty else [{"id": "Station-"+n, "x": x, "y": .3, "links": ["P-"+n], "locked": False} for n, x in (("A", 0), ("B", 2))]})
             if path == "/api/v1/map-background":
-                return self.send(200, {"available": False, "map": None})
+                return self.send(200, {"available": True, "map": ros_map[0]} if ros_map else {"available": False, "map": None})
+            if path == "/api/v1/map-background/image.png" and ros_map:
+                return self.send(200, ros_map[1], "image/png")
             if path == "/api/v1/capabilities":
                 return self.send(200, {"protocolVersion": "1.0", "profile": "linorobot-straight/1.0", "commands": ["create_order", "pause", "resume", "cancel_order"],
                     "robotIds": [] if fixture.scenario == "empty" else ["AGV-01"], "destinations": [] if fixture.scenario == "empty" else ["A", "B"],
@@ -254,10 +277,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", choices=SCENARIOS, default="accepted")
     parser.add_argument("--port", type=int, default=55231)
+    parser.add_argument("--host", default="127.0.0.1", help="bind IP; fixture data only, still no upstream")
+    parser.add_argument("--map", help="nav_msgs/OccupancyGrid JSON (e.g. a saved rosbridge /map message) served as the map background")
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535:
         parser.error("Use an unprivileged local port")
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler_class(Fixture(args.scenario)))
+    server = ThreadingHTTPServer((args.host, args.port), handler_class(Fixture(args.scenario), load_ros_map(args.map) if args.map else None))
     server.daemon_threads = True
     print(f"FIXTURE ONLY: http://127.0.0.1:{args.port}/ ; scenarios /__fixture__/ ; no upstream requests; Ctrl-C stops", flush=True)
     try:

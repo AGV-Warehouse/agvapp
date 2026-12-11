@@ -151,7 +151,7 @@ function unavailable(navigation) {
 
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/sim-viewer/')) return;
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/sim-viewer/') || url.pathname === '/manual' || url.pathname.startsWith('/manual/')) return; // manual mode is a separate app served by Caddy
   event.respondWith((async () => {
     if (event.request.mode === 'navigate' && url.searchParams.get('portalRecovery') === '1') return unavailable(true);
     const cache = await completeCache(requestedRelease(event, url));
