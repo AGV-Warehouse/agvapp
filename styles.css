@@ -289,6 +289,10 @@ button .icon {
   font-size: 11px;
   text-align: left;
 }
+a.nav-item {
+  text-decoration: none;
+  box-sizing: border-box;
+}
 .nav-item .icon {
   width: 17px;
   height: 17px;
