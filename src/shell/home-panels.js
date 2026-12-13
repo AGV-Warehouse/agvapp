@@ -14,12 +14,19 @@
     return `<button type="button" class="button button-primary button-small" data-confirm-robot="${esc(confirm.robotId)}"${canOperate ? "" : disabledAttr("登录后可确认")}>${esc(confirm.label)}</button>`;
   }
 
+  // A vehicle fault alert ("ERROR:<robotId>") also offers 清除故障 (robot-side /fleet/reconcile).
+  function clearFaultButton(item, canOperate) {
+    const robotId = /^ERROR:(.+)$/.exec(item.id || "")?.[1];
+    if (!robotId) return "";
+    return `<button type="button" class="button button-small" data-clear-fault="${esc(robotId)}"${canOperate ? "" : disabledAttr("登录后可操作")}>清除故障</button>`;
+  }
+
   function attentionMarkup(items, { canOperate = false } = {}) {
     if (!items.length) return '<li class="attention-empty">一切正常</li>';
     return items.map((item) => {
-      const action = item.confirm ? confirmButton(item.confirm, canOperate)
+      const action = clearFaultButton(item, canOperate) + (item.confirm ? confirmButton(item.confirm, canOperate)
         : item.id && !item.acknowledged ? `<button type="button" class="button button-quiet button-small" data-ack-alert="${esc(item.id)}"${canOperate ? "" : disabledAttr("登录后可操作")}>知道了</button>`
-        : item.route ? `<a href="#/${esc(item.route)}">查看</a>` : "";
+        : item.route ? `<a href="#/${esc(item.route)}">查看</a>` : "");
       return `<li class="attention-item ${item.level === "alert" ? "is-alert" : "is-warn"}${item.engineering ? " is-engineering" : ""}${item.acknowledged ? " is-acknowledged" : ""}"><i aria-hidden="true"></i>` +
         `<span>${item.engineering ? '<em class="eng-pill">工程</em>' : ""}${item.vehicle ? `<strong>${esc(item.vehicle)}</strong> ` : ""}${esc(item.text)}` +
         `${item.detail ? `<small>${esc(item.detail)}</small>` : ""}</span>${action}</li>`;

@@ -1548,6 +1548,30 @@ for (const btn of document.querySelectorAll("[data-fleet-filter]")) {
     renderFleet();
   });
 }
+// Clear fault button: call the robot bridge's /fleet/reconcile (std_srvs/Trigger) over the
+// gateway's /manual/ros rosbridge proxy, authorized by the operator /manual grant.
+// The bridge itself refuses unless the robot is stationary, connected and has
+// fresh sensors; on success it drops the old order and unblocks.
+async function clearRobotFault() {
+  const grant = await api.manualAccess();
+  const url = new URL(grant.rosbridge, location.origin.replace(/^http/, "ws")).href;
+  const reply = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    const id = "reconcile-" + Date.now();
+    const timer = setTimeout(() => { ws.close(); reject(new Error("车辆没有回应（rosbridge 超时）")); }, 15000);
+    ws.onopen = () => ws.send(JSON.stringify({ op: "call_service", id, service: "/fleet/reconcile", type: "std_srvs/srv/Trigger", args: {} }));
+    ws.onmessage = (event) => {
+      let msg;
+      try { msg = JSON.parse(event.data); } catch (_) { return; }
+      if (msg.op !== "service_response" || msg.id !== id) return;
+      clearTimeout(timer); ws.close(); resolve(msg);
+    };
+    ws.onerror = () => { clearTimeout(timer); reject(new Error("无法连接车辆（rosbridge）")); };
+  });
+  if (!reply.result) throw new Error("清除故障失败：" + (typeof reply.values === "string" ? reply.values : "服务不可用"));
+  if (!reply.values?.success) throw new Error("车辆拒绝清除故障：" + (reply.values?.message || "未说明原因"));
+  return reply.values.message || "可以重新派车";
+}
 // Confirm station work, acknowledge alerts, lock resources, and vehicle controls.
 document.addEventListener("click", (event) => {
   const confirm = event.target.closest?.("[data-confirm-robot]");
@@ -1556,7 +1580,16 @@ document.addEventListener("click", (event) => {
   const lockBtn = event.target.closest?.("[data-lock-kind]");
   const modeBtn = event.target.closest?.("[data-vehicle-mode]");
   const vdaBtn = event.target.closest?.("[data-vda-action]");
-  if (unqueue && !unqueue.disabled) action(async () => {
+  const clearFault = event.target.closest?.("[data-clear-fault]");
+  if (clearFault && !clearFault.disabled) {
+    const robotId = clearFault.dataset.clearFault;
+    if (window.confirm(`清除 ${robotId} 的故障？只在车辆已停稳、周围安全、急停可用时清除。车辆会丢弃原任务，等待新的派车。`))
+      action(async () => {
+        const message = await clearRobotFault();
+        notify(`${robotId} 故障已清除：${message}`);
+      });
+  }
+  else if (unqueue && !unqueue.disabled) action(async () => {
     await api.cancel(unqueue.dataset.cancelQueue);
     notify("已撤销排队，这个任务不会再派出。");
   });
