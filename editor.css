@@ -315,6 +315,13 @@
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
+.editor-canvas .point-heading line {
+  stroke: #d9480f;
+  stroke-linecap: round;
+}
+.editor-canvas .point-heading polygon {
+  fill: #d9480f;
+}
 .editor-canvas .draft-station {
   fill: #e2eee7;
   stroke: #6aab91;

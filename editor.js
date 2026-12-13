@@ -290,6 +290,16 @@
     const box = $("editorSvg").getBoundingClientRect(),
       shown = box.height ? Math.max(camera.w, (camera.h * box.width) / box.height) : camera.w,
       unit = Math.max(0.018, shown / 150);
+    // Arrival heading arrow (map frame, CCW from +X; SVG y is flipped). None: no arrow.
+    const headingArrow = (p) => {
+      if (typeof p.orientation !== "number") return "";
+      const a = (p.orientation * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a),
+        tip = [p.x + c * unit * 3.2, p.y + s * unit * 3.2],
+        base = [p.x + c * unit * 2.2, p.y + s * unit * 2.2],
+        side = [-s * unit * 0.8, c * unit * 0.8];
+      const pt = (q) => `${q[0]},${-q[1]}`;
+      return `<g class="point-heading"><line x1="${p.x}" y1="${-p.y}" x2="${base[0]}" y2="${-base[1]}" stroke-width="${unit * 0.35}"/><polygon points="${pt(tip)} ${pt([base[0] + side[0], base[1] + side[1]])} ${pt([base[0] - side[0], base[1] - side[1]])}"/><title>到达朝向 ${p.orientation}°</title></g>`;
+    };
     $("draftPaths").innerHTML = draft.paths
       .map((p) => {
         const a = draft.points.find((v) => v.id === p.source),
@@ -307,7 +317,7 @@
     $("draftPoints").innerHTML = draft.points
       .map(
         (p) =>
-          `<g data-kind="points" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="点位 ${esc(p.id)}" class="edit-point${mark("points", p.id)}${pathStart === p.id ? " path-start" : ""}"><circle class="draft-point" cx="${p.x}" cy="${-p.y}" r="${unit}"/><text x="${p.x + unit * 1.4}" y="${-p.y - unit}" font-size="${unit * 1.4}">${esc(p.id)}</text></g>`,
+          `<g data-kind="points" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="点位 ${esc(p.id)}" class="edit-point${mark("points", p.id)}${pathStart === p.id ? " path-start" : ""}">${headingArrow(p)}<circle class="draft-point" cx="${p.x}" cy="${-p.y}" r="${unit}"/><text x="${p.x + unit * 1.4}" y="${-p.y - unit}" font-size="${unit * 1.4}">${esc(p.id)}</text></g>`,
       )
       .join("");
     $("objectTotal").textContent =
@@ -358,7 +368,10 @@
           'step="0.001" min="-1000000" max="1000000"',
         );
     if (selected?.kind === "points" && item)
-      html += `<label>点位类型<select name="type">${options(["HALT_POSITION", "PARK_POSITION"], item.type, { HALT_POSITION: "停靠点", PARK_POSITION: "停车点" })}</select></label>`;
+      html +=
+        `<label>点位类型<select name="type">${options(["HALT_POSITION", "PARK_POSITION"], item.type, { HALT_POSITION: "停靠点", PARK_POSITION: "停车点" })}</select></label>` +
+        `<label>到达朝向 · 度<input name="orientation" type="number" step="1" min="-180" max="180" value="${esc(item.orientation ?? "")}" placeholder="不限"></label>` +
+        `<p class="property-description">车辆停在此点时的车头方向：0 = 地图 +X（向右），90 = +Y（向上），逆时针为正。留空表示不限朝向。</p>`;
     if (selected?.kind === "paths" && item)
       html +=
         `<label>起点<select name="source">${options(
@@ -467,6 +480,19 @@
       (values.maxVelocity <= 0 || values.maxVelocity > 0.05)
     )
       throw Error("速度必须大于 0，且不超过 0.05 m/s。");
+    // Arrival heading: empty = any heading (the key is removed); else degrees in [-180, 180].
+    let clearOrientation = false;
+    if ("orientation" in values) {
+      const text = String(values.orientation).trim();
+      if (text === "") {
+        delete values.orientation;
+        clearOrientation = true;
+      } else {
+        values.orientation = Number(text);
+        if (!Number.isFinite(values.orientation) || values.orientation < -180 || values.orientation > 180)
+          throw Error("到达朝向应为 -180 到 180 度之间的数值，或留空表示不限。");
+      }
+    }
     if (selected?.kind === "paths") values.locked = data.has("locked");
     if (selected?.kind === "blocks") values.members = data.getAll("members");
     edit(() => {
@@ -478,6 +504,7 @@
         dx = (values.x ?? item.x) - item.x,
         dy = (values.y ?? item.y) - item.y;
       Object.assign(item, values);
+      if (clearOrientation) delete item.orientation;
       if (selected.kind === "points") {
         draft.paths.forEach((p) => {
           if (p.source === oldId) p.source = item.id;
