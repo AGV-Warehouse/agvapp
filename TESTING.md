@@ -142,3 +142,18 @@ until navigation is restarted.
 
 Verified 2026-11-11 in headless Chrome: steps 1 and 2 (box log line, green
 path drawn after a simulated goal tap). Step 3 is **not yet run on the robot**.
+
+## 5. Map actions above the map
+
+**What changed (2026-12-07):** Set Pose, Send Goal and Cancel Goal moved out of
+the right-hand "Map Actions" panel into a bar directly above the map, so
+arming an action never means scrolling away from the map (below 980 px wide
+the panels sit under it). That also moves Map Detection one panel up, and its
+sliders are taller for finger dragging. No behaviour change: same buttons,
+same tap-and-drag gesture, still one-shot.
+
+**Pass:** open `?ros=mock`. The three buttons sit above the map at every
+width; Send Goal then a tap on the map drives the mock robot there.
+
+Verified 2026-12-07 in headless Chromium at 1440x900, 800x1100 and phone
+width. Not checked on the operator tablet or the live robot.
