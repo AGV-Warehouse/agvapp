@@ -1655,7 +1655,8 @@ document.addEventListener("click", (event) => {
 // Manual mode and self-exploration: the rosbridge page (direct.html), outside fleet dispatch.
 $("manualMode").addEventListener("click", () => openDirectPage("",
   "手动模式直接驱动车辆，不经过车队调度和交通管制。开始前：在车上停止车队程序并启动普通导航；确认有人看护车辆、急停可用。继续打开手动模式？"));
-$("exploreMode").addEventListener("click", () => openDirectPage("explore",
+// Also in the sidebar: in mapping mode the robot is offline in the fleet, so it may not be on the map to select.
+for (const id of ["exploreMode", "exploreNav"]) $(id).addEventListener("click", () => openDirectPage("explore",
   "自主探索建图会让车辆脱离车队调度，自己巡航并扫描新地图。确认有人看护车辆、急停可用、场地内无人员走动。继续打开自主探索页面？"));
 function openDirectPage(hash, question) {
   if (!window.confirm(question)) return;
