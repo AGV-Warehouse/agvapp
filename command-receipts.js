@@ -3,7 +3,7 @@
     if (!container) throw Error("Receipt container required");
     const el = (tag, text) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; return node; };
     const formatDateTime = (v) => { const d = new Date(v); if (!Number.isFinite(d.getTime())) return "服务端查询记录"; const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
-    const commands={create_order:"创建导航任务",pause:"暂停",resume:"恢复",cancel_order:"撤回订单",finish_stopped_run:"结束已停稳的故障任务",server_lookup:"服务端查询"};
+    const commands={create_order:"创建导航任务",pause:"暂停",resume:"恢复",cancel_order:"撤回订单",force_cancel_robot:"强制撤单",finish_stopped_run:"结束已停稳的故障任务",server_lookup:"服务端查询"};
     const statuses={PREPARED:"已保存，发送结果待核对",DISPATCHING:"处理中",UNKNOWN:"结果不确定",ACCEPTED:"请求已受理",REJECTED:"请求已拒绝"};
     let message = "", working = false, queryText = "", filterText = "";
     async function query(id) {

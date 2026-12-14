@@ -438,6 +438,7 @@ function renderControls() {
   $("toPoint").disabled = unresolved.length > 0 || busy;
   $("cancelOrder").disabled =
     busy || !ready || !signedIn || !writable || !inspectedRobot?.task;
+  $("forceCancel").disabled = busy || !signedIn || !writable || !inspectedRobot;
 }
 function renderInspector() {
   let object;
@@ -569,6 +570,7 @@ function renderInspector() {
     actionsBox.hidden = !actionHtml;
   }
   $("cancelOrder").hidden = selectedObject.kind !== "robots";
+  $("forceCancel").hidden = selectedObject.kind !== "robots";
   const work = selectedObject.kind === "robots" ? object.stationWork : null;
   $("confirmStation").hidden = !work?.needsOperator;
   if (work?.needsOperator) {
@@ -1731,6 +1733,20 @@ $("cancelOrder").addEventListener("click", () =>
     await api.cancel(robot.task);
     log("Withdrawal requested. Awaiting vehicle confirmation.");
     notify("已请求撤单；等待执行反馈，不代表已停稳。");
+  }),
+);
+// Force cancel: for orders openTCS keeps waiting on (e.g. the robot restarted
+// mid-cancel). The server refuses while the vehicle is driving.
+$("forceCancel").addEventListener("click", () =>
+  action(async () => {
+    const robot = selectedObject?.kind === "robots"
+      ? robots.find(item => item.id === selectedObject.id)
+      : null;
+    if (!robot) throw new Error("请先选择车辆。");
+    if (!confirm(`强制撤单：立即撤销 ${robot.id} 的全部未完成任务并清除其排队任务。请确认车辆已停稳。继续？`)) return;
+    const result = (await api.command({ type: "force_cancel_robot", robotId: robot.id })) || {};
+    log(`Force cancel ${robot.id}: withdrawn ${(result.withdrawn || []).join(", ") || "none"}; queue removed ${(result.queueRemoved || []).length}.`);
+    notify(`已强制撤单：撤销 ${(result.withdrawn || []).length} 个订单，移除 ${(result.queueRemoved || []).length} 个排队任务。`);
   }),
 );
 $("refreshModel").addEventListener("click", () => loadModel(true));

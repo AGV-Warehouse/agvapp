@@ -62,6 +62,7 @@
         (!("mapId" in command) || identifier(command.mapId)) && identifier(command.lastNodeId);
     }
     if(command.type==="acknowledge_alert") return Object.keys(command).length===2 && typeof command.alertId==="string" && /^[A-Z_]{3,32}:[A-Za-z0-9_.:-]{1,160}$/.test(command.alertId);
+    if(command.type==="force_cancel_robot") return Object.keys(command).length===2 && identifier(command.robotId);
     if(command.type==="cancel_order") return Object.keys(command).length===2 && typeof command.orderId==="string" && /^(?:fleet|queue)-[a-f0-9]{32}$/.test(command.orderId);
     const fields=command.type==="pause" || command.type==="resume"?["type","robotId"]:command.type==="finish_stopped_run"?["type","runId","orderId","robotId","releaseId","sourceId"]:[];
     return fields.length && Object.keys(command).length===fields.length && fields.every(k=>k==="type" || (k==="orderId" ? /^fleet-[a-f0-9]{32}$/.test(command[k]) : k==="releaseId" ? /^[a-f0-9]{32}$/.test(command[k]) : identifier(command[k])));
