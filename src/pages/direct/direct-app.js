@@ -138,6 +138,9 @@
       mapActionHint: $("mapActionHint"),
       navStatus: $("navStatus"),
       exploreStateBadge: $("exploreStateBadge"),
+      controlModeBadge: $("controlModeBadge"),
+      enterMappingBtn: $("enterMappingBtn"),
+      exitMappingBtn: $("exitMappingBtn"),
       exploreSummary: $("exploreSummary"),
       startExploreBtn: $("startExploreBtn"),
       pauseExploreBtn: $("pauseExploreBtn"),
@@ -239,6 +242,8 @@
         els.estopReal,
         els.startExploreBtn,
         els.pauseExploreBtn,
+        els.enterMappingBtn,
+        els.exitMappingBtn,
         els.saveMapRobotBtn,
         els.exportMapLocalBtn,
         els.sendMapToEditorBtn,
@@ -713,8 +718,48 @@
       return off.toDataURL("image/png");
     }
 
+    let controlMode = "";
+    if (typeof bridge.onControlMode === "function") {
+      const modeMeta = {
+        fleet: { label: "车队模式", cls: "state-chip" },
+        mapping_slam: { label: "建图模式", cls: "state-chip is-live" },
+        switching: { label: "切换中…", cls: "state-chip is-paused" },
+      };
+      bridge.onControlMode((st) => {
+        const info = modeMeta[st.mode] || { label: st.mode || "未知", cls: "state-chip" };
+        els.controlModeBadge.className = info.cls;
+        els.controlModeBadge.textContent = info.label;
+        els.controlModeBadge.title = st.detail || "";
+        if (st.mode !== controlMode) {
+          controlMode = st.mode;
+          logMessage(`车端模式：${info.label}${st.detail ? `（${st.detail}）` : ""}`);
+        }
+      });
+    }
+    const requestMappingMode = (enabled) => {
+      if (!connected) return;
+      const label = enabled ? "切换到建图模式" : "返回车队模式";
+      const question = enabled
+        ? "切换到建图模式会停止车端车队程序（车队里该车将离线），并启动 SLAM 与自动探索。确认车辆已停稳、没有车队任务在执行？"
+        : "返回车队模式会停止建图（未保存的地图会丢失），并重启车队程序。确认已保存需要的地图？";
+      if (!root.confirm(question)) return;
+      if (!enabled) bridge.setExploreEnabled?.(false);
+      els.enterMappingBtn.disabled = els.exitMappingBtn.disabled = true;
+      logMessage(`已请求：${label}…`);
+      bridge.setMappingMode(enabled, (res) => {
+        els.enterMappingBtn.disabled = els.exitMappingBtn.disabled = !connected;
+        logMessage(res.success ? `${label}：车端已开始切换` : `${label}被拒绝：${res.message || "未知原因"}`);
+      });
+    };
+    els.enterMappingBtn?.addEventListener("click", () => requestMappingMode(true));
+    els.exitMappingBtn?.addEventListener("click", () => requestMappingMode(false));
+
     if (els.startExploreBtn) {
       els.startExploreBtn.addEventListener("click", () => {
+        if (controlMode && controlMode !== "mapping_slam") {
+          logMessage("车端不在建图模式：请先点「切换到建图模式」。");
+          return;
+        }
         if (!connected) return;
         setArmed(null);
         bridge.setExploreEnabled?.(true);

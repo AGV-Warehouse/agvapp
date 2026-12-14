@@ -579,8 +579,10 @@ function renderInspector() {
     $("confirmStation").disabled = busy || !canOperate();
   }
   const isRobot = selectedObject.kind === "robots";
-  $("manualMode").hidden = !isRobot;
-  $("manualMode").disabled = busy || !canOperate();
+  for (const id of ["manualMode", "exploreMode"]) {
+    $(id).hidden = !isRobot;
+    $(id).disabled = busy || !canOperate();
+  }
 }
 function applyCamera() {
   const viewBox = `${camera.x} ${camera.y} ${camera.w} ${camera.h}`;
@@ -1650,9 +1652,13 @@ document.addEventListener("click", (event) => {
     }
   });
 });
-// Manual mode: the rosbridge jog/pose/E-Stop page, outside fleet dispatch.
-$("manualMode").addEventListener("click", () => {
-  if (!window.confirm("手动模式直接驱动车辆，不经过车队调度和交通管制。开始前：在车上停止车队程序并启动普通导航；确认有人看护车辆、急停可用。继续打开手动模式？")) return;
+// Manual mode and self-exploration: the rosbridge page (direct.html), outside fleet dispatch.
+$("manualMode").addEventListener("click", () => openDirectPage("",
+  "手动模式直接驱动车辆，不经过车队调度和交通管制。开始前：在车上停止车队程序并启动普通导航；确认有人看护车辆、急停可用。继续打开手动模式？"));
+$("exploreMode").addEventListener("click", () => openDirectPage("explore",
+  "自主探索建图会让车辆脱离车队调度，自己巡航并扫描新地图。确认有人看护车辆、急停可用、场地内无人员走动。继续打开自主探索页面？"));
+function openDirectPage(hash, question) {
+  if (!window.confirm(question)) return;
   const tab = window.open("", "_blank"); // opened now, inside the click, so it is not blocked as a popup
   action(async () => {
     try {
@@ -1660,13 +1666,14 @@ $("manualMode").addEventListener("click", () => {
       // The ROS 2 console (WASD, live SLAM map). The grant's cookie (path /manual) still authorizes its rosbridge.
       const url = new URL("/direct.html", location.origin);
       url.searchParams.set("ros", new URL(grant.rosbridge, location.origin.replace(/^https:/, "wss:")).href);
+      url.hash = hash;
       if (tab) { tab.opener = null; tab.location.href = url.href; } else location.assign(url.href);
     } catch (error) {
       tab?.close();
       throw error;
     }
   });
-});
+}
 // The one path that creates a navigation order, shared by the dispatch form and
 // the map's right-click command. Receipts and duplicate protection live in api.
 async function submitOrder(to, { kind = "move", pickup = "", priority = "NORMAL", metadata = undefined } = {}) {

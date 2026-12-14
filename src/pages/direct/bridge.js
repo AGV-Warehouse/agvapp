@@ -68,6 +68,8 @@ function createMockBridge() {
   const connectionListeners = [];
   const statusListeners = [];
   const exploreStatusListeners = [];
+  const controlModeListeners = [];
+  let controlMode = { mode: "mapping_slam", detail: "" };
   const emitPath = (path) => pathListeners.forEach((cb) => cb(path));
   let goalCount = 0;
   let goalId = null;
@@ -202,6 +204,20 @@ function createMockBridge() {
     onExploreStatus(cb) {
       exploreStatusListeners.push(cb);
       cb({ ...exploreState });
+    },
+    onControlMode(cb) {
+      controlModeListeners.push(cb);
+      cb({ ...controlMode });
+    },
+    setMappingMode(enabled, cb) {
+      const target = enabled ? "mapping_slam" : "fleet";
+      controlMode = { mode: "switching", target, detail: "模拟切换中" };
+      controlModeListeners.forEach((fn) => fn({ ...controlMode }));
+      setTimeout(() => {
+        controlMode = { mode: target, detail: "" };
+        controlModeListeners.forEach((fn) => fn({ ...controlMode }));
+      }, 1500);
+      if (cb) cb({ success: true, message: "" });
     },
     setExploreEnabled(enabled) {
       if (!enabled) {
@@ -442,6 +458,17 @@ function createRosBridge(url) {
     } catch (_) {}
   });
 
+  // Robot mode switch (fleet <-> mapping_slam), owned by the robot-side mode manager.
+  const controlModeListeners = [];
+  const controlModeTopic = new ROSLIB.Topic({ ros, name: "/agv/control_mode", messageType: "std_msgs/String" });
+  controlModeTopic.subscribe((message) => {
+    try {
+      const parsed = JSON.parse(message.data);
+      controlModeListeners.forEach((cb) => cb(parsed));
+    } catch (_) {}
+  });
+  const mappingModeService = new ROSLIB.Service({ ros, name: "/agv/mapping_mode", serviceType: "std_srvs/srv/SetBool" });
+
   const exploreEnableTopic = new ROSLIB.Topic({
     ros,
     name: "/agv/explore/enable",
@@ -537,6 +564,17 @@ function createRosBridge(url) {
     },
     setExploreEnabled(enabled) {
       exploreEnableTopic.publish(new ROSLIB.Message({ data: Boolean(enabled) }));
+    },
+    onControlMode(cb) {
+      controlModeListeners.push(cb);
+    },
+    // cb({success, message}); success=false also when the robot has no mode manager yet.
+    setMappingMode(enabled, cb) {
+      mappingModeService.callService(
+        new ROSLIB.ServiceRequest({ data: Boolean(enabled) }),
+        (res) => cb && cb({ success: Boolean(res.success), message: res.message || "" }),
+        (error) => cb && cb({ success: false, message: `车端未提供 /agv/mapping_mode：${error}` }),
+      );
     },
     saveMapOnRobot(mapName, cb) {
       let settled = false;
