@@ -3092,6 +3092,7 @@
     "启动车端 linorobot2_mapping 后，点击「开始自动扫图」即可自主巡航建图（急停随时中断）。": "After starting linorobot2_mapping on the robot, click Start Auto-Map for autonomous frontier exploration (E-Stop halts immediately).",
     "先「切换到建图模式」（车端停止车队程序、启动 SLAM 与探索），再点「开始自动扫图」自主巡航建图（急停随时中断）。完成后保存地图并「返回车队模式」。": "First Switch to Mapping Mode (the robot stops its fleet stack and starts SLAM and exploration), then Start Auto-Map to explore on its own (E-Stop halts immediately). When done, save the map and Return to Fleet Mode.",
     "车端模式": "Robot mode",
+    "自动扫图停止：": "Auto-map stopped: ",
     "自主探索建图会让车辆脱离车队调度，自己巡航并扫描新地图。确认有人看护车辆、急停可用、场地内无人员走动。继续打开自主探索页面？": "Self-exploration takes the robot out of fleet dispatch to drive on its own and scan a new map. Confirm someone is watching, the E-Stop works and nobody is walking in the area. Open the self-exploration page?",
     "模拟切换中": "Mock switching",
     "车端未提供 /agv/mapping_mode：": "Robot does not provide /agv/mapping_mode: ",

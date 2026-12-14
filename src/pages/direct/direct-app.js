@@ -142,6 +142,7 @@
       enterMappingBtn: $("enterMappingBtn"),
       exitMappingBtn: $("exitMappingBtn"),
       exploreSummary: $("exploreSummary"),
+      exploreAlert: $("exploreAlert"),
       startExploreBtn: $("startExploreBtn"),
       pauseExploreBtn: $("pauseExploreBtn"),
       saveMapName: $("saveMapName"),
@@ -439,6 +440,7 @@
     let lastBoxesKey = "";
     let lastLoggedMapRes = "";
     let lastExploreState = "";
+    let lastExploreProblem = "";
 
     function publishBoxes() {
       if (!connected || !boxRects) return;
@@ -501,6 +503,14 @@
         if (els.exploreSummary) {
           els.exploreSummary.textContent = `${st.reason || info.label}（待探边界 ${st.frontiersCount ?? 0} · 已探点 ${st.visitedGoals ?? 0}）`;
         }
+        // The robot pauses itself with a reason (e.g. too close to an obstacle to start safely): show it, not just "paused".
+        const problem = st.state === "ERROR" || (st.state === "PAUSED" && st.reason && st.reason !== "自动扫图已暂停") ? st.reason || info.label : "";
+        if (els.exploreAlert) {
+          els.exploreAlert.hidden = !problem;
+          els.exploreAlert.textContent = problem;
+        }
+        if (problem && problem !== lastExploreProblem) logMessage(`自动扫图停止：${problem}`);
+        lastExploreProblem = problem;
         if (st.state !== lastExploreState) {
           lastExploreState = st.state;
           if (st.state === "COMPLETED") {
