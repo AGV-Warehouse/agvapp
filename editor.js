@@ -123,6 +123,9 @@
   let sessionReady = false, sessionRevision = null;
   let defaultBackground = null;
   let requestedDraftId = new URLSearchParams(window.location.search).get("draftId");
+  // From the robot page's 发送到地图编辑器: start a new draft on that uploaded scan.
+  let requestedRasterId = new URLSearchParams(window.location.search).get("rasterId");
+  const requestedRasterName = new URLSearchParams(window.location.search).get("name");
   let draft = fresh(),
     identifier = null,
     revision = 0,
@@ -693,6 +696,23 @@
     const accessRevision = api.keyRevision;
     const index = await catalog();
     await loadHubAndRobotsStatus();
+    if (requestedRasterId && discard()) {
+      clearRaster();
+      draft = fresh();
+      draft.rasterId = requestedRasterId;
+      if (requestedRasterName) draft.name = requestedRasterName.replace(/[\x00-\x1f<>/\\]/g, "").slice(0, 80) || draft.name;
+      requestedRasterId = null;
+      identifier = null;
+      revision = 0;
+      undo = [];
+      redo = [];
+      dirty = true; // a new draft: nothing is kept until it is saved
+      await loadRaster();
+      fit();
+      render();
+      toast("已载入扫图结果，请绘制路网并保存草稿。");
+      return;
+    }
     let id = null;
     if (requestedDraftId && discard()) id = requestedDraftId;
     else if (!dirty && !identifier && index.defaultDraftId && draft.rasterId === defaultBackground?.id) id = index.defaultDraftId;

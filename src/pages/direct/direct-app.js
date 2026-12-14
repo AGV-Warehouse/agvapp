@@ -833,6 +833,7 @@
         const name = readSafeMapName();
         if (!name) return;
         els.sendMapToEditorBtn.disabled = true;
+        const tab = root.open("", "_blank"); // opened inside the click so it is not blocked as a popup
         try {
           const dataUrl = await exportGrayscalePngDataUrl();
           const imageBase64 = dataUrl.replace(/^data:image\/png;base64,/, "");
@@ -848,6 +849,7 @@
             }),
           });
           if (res.status === 401 || res.status === 403) {
+            tab?.close();
             logMessage("未检测到操作员登录会话：请先在正式门户登录，或点击「下载 ROS 地图」后在 editor.html 手动导入。");
             return;
           }
@@ -855,8 +857,13 @@
           if (!res.ok) {
             throw new Error(body?.error?.message || `HTTP ${res.status}`);
           }
-          logMessage(`已上传建图至地图编辑器草稿底图（${name}.png），可打开 editor.html 绘制路网并发布。`);
+          logMessage(`已上传建图至地图编辑器（${name}.png），已在新标签页打开。`);
+          const url = new URL("editor.html", root.location.href);
+          url.searchParams.set("rasterId", body.id);
+          url.searchParams.set("name", name);
+          if (tab) { tab.opener = null; tab.location.href = url.href; } else root.location.assign(url.href);
         } catch (err) {
+          tab?.close();
           logMessage(`发送到地图编辑器失败：${err.message}`);
         } finally {
           els.sendMapToEditorBtn.disabled = !connected;
